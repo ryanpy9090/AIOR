@@ -196,3 +196,13 @@ body {
   background: #0a0e14; border: 1px solid var(--border); border-radius: 5px;
   padding: 1px 6px; color: #79c0ff;
 }
+
+/* ---------- google sign-in ---------- */
+.auth-btn {
+  background: var(--bg); color: var(--text);
+  border: 1px solid var(--border); border-radius: 10px;
+  padding: 7px 12px; font-size: 13px; cursor: pointer;
+  display: flex; align-items: center; gap: 6px; white-space: nowrap;
+}
+.auth-btn:hover { border-color: var(--accent); }
+.auth-btn.signed-in { border-color: #34a853; color: #7ee2a0; }
