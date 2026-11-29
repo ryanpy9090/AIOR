@@ -173,9 +173,7 @@
       .catch(function () { return delay(2500).then(tryGet); });
   }
 
-  form.addEventListener("submit", function (e) {
-    e.preventDefault();
-    var userText = input.value.trim();
+  function handleSend(userText, viaVoice) {
     if (!userText) return;
 
     // ---- rate limits: everyone gets a fair share; admin (signed-in owner) unlimited ----
@@ -247,6 +245,10 @@
       history.push({ role: "user", content: userText });
       history.push({ role: "assistant", content: reply });
       history = history.slice(-MEMORY_LIMIT);
+      // voice hook: voice.js speaks the reply if voice mode is active
+      if (typeof window.AIOR_ON_REPLY === "function") {
+        try { window.AIOR_ON_REPLY(reply, viaVoice === true); } catch (err) {}
+      }
     }).catch(function () {
       bubble.classList.remove("loading");
       bubble.classList.add("error");
@@ -255,7 +257,20 @@
       setLoading(false);
       input.focus();
     });
+  }
+
+  // text form path
+  form.addEventListener("submit", function (e) {
+    e.preventDefault();
+    handleSend(input.value.trim(), false);
   });
+
+  // voice path: voice.js submits recognized speech through the SAME handler —
+  // identical limits (45/day + 45s cooldown, admin unlimited), no bypass.
+  window.AIOR_SUBMIT = function (text) {
+    var t = String(text || "").trim();
+    if (t) handleSend(t, true);
+  };
 
   // ---- limits panel: everyone can see their tier + usage ----
   var limitsBtn = document.getElementById("limitsBtn");
