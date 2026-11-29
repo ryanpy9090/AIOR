@@ -4,6 +4,14 @@
 
   var API_URL = "https://text.pollinations.ai/";
   var SYSTEM_PROMPT = "You are AIOR, a helpful assistant. Answer in the user's language (Arabic Gulf dialect or English). Be concise.";
+  // Model picker = style presets. Pollinations free tier serves ONE model (openai-fast);
+  // other model names 404, so presets tune the SYSTEM PROMPT instead. Always works.
+  var STYLE_PROMPTS = {
+    "openai-fast": "You are AIOR, a helpful assistant. Answer in the user's language (Arabic Gulf dialect or English). Be concise.",
+    "qwen-coder": "You are AIOR, an expert programming assistant. Always give complete working code inside ``` fenced blocks with the language label. Explain briefly before/after the code. Answer in the user's language (Arabic Gulf dialect or English).",
+    "openai-large": "You are AIOR, a thorough expert. Give complete, detailed, well-structured answers with examples and step-by-step explanations. Use headings and lists when helpful. Answer in the user's language (Arabic Gulf dialect or English).",
+    "deepseek-reasoning": "You are AIOR, a careful thinker. Before answering, reason step by step inside a short numbered list, then give the final answer clearly. Answer in the user's language (Arabic Gulf dialect or English)."
+  };
   var MEMORY_LIMIT = 10; // last N user/ai messages kept for context
 
   var chatEl = document.getElementById("chat");
@@ -53,7 +61,8 @@
   }
 
   function buildMessages() {
-    var msgs = [{ role: "system", content: SYSTEM_PROMPT }];
+    var sys = STYLE_PROMPTS[currentModel()] || SYSTEM_PROMPT;
+    var msgs = [{ role: "system", content: sys }];
     // keep only the last MEMORY_LIMIT user/ai messages
     var trimmed = history.slice(-MEMORY_LIMIT);
     return msgs.concat(trimmed);
@@ -149,7 +158,8 @@
       return fetchWithTimeout(API_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: messages, model: currentModel() })
+        // always the free model; the picker changes the STYLE (system prompt), not the engine
+        body: JSON.stringify({ messages: messages, model: "openai-fast" })
       }, 45000).then(fetchOk).then(nonEmpty);
     }
     function tryGet() {
