@@ -1,6 +1,10 @@
-/* AIOR voice — 100% free, no server, no keys.
-   STT: Web Speech API (SpeechRecognition) — Chrome/Edge/Safari.
-   TTS: Web Speech API (speechSynthesis) — Chrome/Edge/Safari/Firefox.
+/* AIOR voice — 100% free, no server, no keys, nothing paid.
+   STT: two engines with automatic failover:
+     1) Web Speech API (Google) — fast when Google speech servers are reachable
+     2) Whisper running INSIDE the browser (transformers.js/WASM) — no Google
+        servers at all, works from any network. First use downloads ~40 MB from
+        the free HuggingFace CDN, then the browser caches it offline.
+   TTS: Web Speech API (speechSynthesis).
    Voice messages go through window.AIOR_SUBMIT → the SAME rate limits as text
    (free 45/day + 45s cooldown, admin unlimited). No bypass. */
 (function () {
@@ -12,13 +16,11 @@
   if (!micBtn) return;
 
   var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  var hasSTT = !!SR;
   var hasTTS = "speechSynthesis" in window;
 
   function say(msg) {
-    // visible status via the chat welcome-free path: reuse a chat bubble helper
-    if (typeof window.AIOR_SUBMIT !== "function") return;
     var chat = document.getElementById("chat");
+    if (!chat) return;
     var row = document.createElement("div");
     row.className = "msg ai";
     var b = document.createElement("div");
@@ -30,20 +32,12 @@
     chat.scrollTop = chat.scrollHeight;
   }
 
-  // graceful degradation
-  if (!hasSTT) {
-    micBtn.disabled = true;
-    micBtn.title = "Speech recognition not supported in this browser — use Chrome or Edge";
-    say("🎤 Voice input needs Chrome or Edge (Firefox does not support speech recognition yet). Text chat still works.\nالإدخال الصوتي يحتاج كروم أو إيدج — المحادثة النصية شغالة.");
-  }
   if (!hasTTS) {
     voiceSel.disabled = true;
     say("🔊 Voice replies not supported in this browser.\nالردود الصوتية غير مدعومة بهذا المتصفح.");
   }
 
   // ---------- 5 distinct voice presets ----------
-  // Each preset: pick the best matching installed voice, then tune rate/pitch
-  // so every preset SOUNDS different even when only one system voice exists.
   var PRESETS = [
     { id: "normal", label: "🎙 Normal — balanced", match: null,            rate: 1.0,  pitch: 1.0,  vol: 1.0 },
     { id: "deep",   label: "🧔 Deep — low male",   match: { male: true },  rate: 0.9,  pitch: 0.6,  vol: 1.0 },
@@ -77,7 +71,6 @@
     return pool[0];
   }
 
-  // populate picker
   function fillPicker() {
     var saved = null;
     try { saved = localStorage.getItem("aior_voice"); } catch (e) {}
@@ -92,10 +85,7 @@
   }
   fillPicker();
   if (hasTTS) {
-    // voices load async in Chrome
-    try {
-      window.speechSynthesis.onvoiceschanged = fillPicker;
-    } catch (e) {}
+    try { window.speechSynthesis.onvoiceschanged = fillPicker; } catch (e) {}
   }
   voiceSel.addEventListener("change", function () {
     try { localStorage.setItem("aior_voice", voiceSel.value); } catch (e) {}
@@ -104,13 +94,12 @@
   // ---------- TTS ----------
   var speaking = false;
   function stripForSpeech(text) {
-    // remove code blocks/markdown so the voice reads clean prose
     return String(text)
       .replace(/```[\s\S]*?```/g, " … code block on screen … ")
       .replace(/`([^`]+)`/g, "$1")
       .replace(/[*_#>]+/g, "")
       .replace(/\[(.*?)\]\(.*?\)/g, "$1")
-      .slice(0, 600); // keep replies snappy
+      .slice(0, 600);
   }
 
   function speak(text) {
@@ -125,74 +114,70 @@
     speaking = true;
     u.onend = u.onerror = function () {
       speaking = false;
-      if (continuous) startListening(true); // continuous mode: reopen mic after reply
+      if (continuous && voiceActive) startListening(true); // continuous: reopen mic
     };
     try { window.speechSynthesis.speak(u); } catch (e) { speaking = false; }
   }
 
-  // AIOR app.js calls this after every AI reply
   window.AIOR_ON_REPLY = function (replyText, viaVoice) {
     if (voiceActive && replyText) speak(replyText);
     else if (viaVoice && replyText) speak(replyText);
   };
 
-  // ---------- STT ----------
+  // ---------- STT state ----------
   var voiceActive = false;
   var continuous = false;
-  var recog = null;
   var wantListening = false;
+  var engine = SR ? "sr" : "whisper"; // whisper = works from ANY network
+  var recog = null;
 
-  // network errors (Google speech servers unreachable — VPN/region/firewall)
-  // retry with backoff, then stop and tell the user what actually works
-  var netRetries = 0;
-  var NET_BACKOFF_MS = [1000, 3000, 8000];
   function setMicState(state) {
-    micBtn.classList.remove("recording", "mic-error");
+    micBtn.classList.remove("recording", "mic-error", "mic-loading");
     if (state === "listening") micBtn.classList.add("recording");
     if (state === "error") micBtn.classList.add("mic-error");
+    if (state === "loading") micBtn.classList.add("mic-loading");
   }
 
+  function submitTranscript(text) {
+    text = String(text || "").trim();
+    if (!text) return false;
+    say("🎤 You said: " + text);
+    if (typeof window.AIOR_SUBMIT === "function") { window.AIOR_SUBMIT(text); return true; }
+    return false;
+  }
+
+  // ============ ENGINE 1: Google Web Speech (fast path) ============
   function buildRecognizer() {
     var r = new SR();
     r.lang = /[؟\u0600-\u06FF]/.test(document.getElementById("input").value) ? "ar-SA" : (navigator.language || "en-US");
     r.interimResults = false;
     r.maxAlternatives = 1;
-    r.continuous = false; // one phrase per turn; continuous mode re-arms automatically
+    r.continuous = false;
     r.onresult = function (ev) {
-      netRetries = 0; // success resets the backoff
       var text = "";
       for (var i = 0; i < ev.results.length; i++) {
         if (ev.results[i].isFinal) text += ev.results[i][0].transcript;
       }
-      text = text.trim();
-      if (text) {
-        say("🎤 You said: " + text);
-        if (typeof window.AIOR_SUBMIT === "function") window.AIOR_SUBMIT(text);
-      }
+      submitTranscript(text);
     };
     r.onerror = function (ev) {
       if (ev.error === "not-allowed") {
-        say("🎤 Mic blocked — allow microphone access for this site (puzzle icon → microphone → allow).\nالميكروفون محظور — اسمح بالوصول من إعدادات الموقع.");
+        say("🎤 Mic blocked — allow microphone access for this site.\nالميكروفون محظور — اسمح بالوصول من إعدادات الموقع.");
         wantListening = false; voiceActive = false; setMicState("error");
-      } else if (ev.error === "no-speech") {
-        // silent — recognizer restarts via onend, no spam
       } else if (ev.error === "network") {
-        if (netRetries < NET_BACKOFF_MS.length) {
-          var wait = NET_BACKOFF_MS[netRetries++];
-          say("🎤 Speech service hiccup — retrying in " + Math.round(wait / 1000) + "s… (" + netRetries + "/3)\nخلل مؤقت بالخدمة — أعيد المحاولة بعد " + Math.round(wait / 1000) + " ثانية…");
-          setTimeout(function () {
-            if (wantListening) { try { recog.stop(); } catch (e) {} }
-          }, wait);
-        } else {
-          netRetries = 0;
-          wantListening = false; voiceActive = false; setMicState("error");
-          say("🎤 ⚠ Google's speech service is unreachable from your network (VPN/region/firewall can cause this).\n\nFixes that work:\n• Turn your VPN off (or on)\n• Try Microsoft Edge — it uses a different speech service\n• Or just type your message\n\nخدمة التعرف على الصوت من جوجل ما توصل من شبكتك.\nالحلول: أطفئ/شغّل VPN • جرّب متصفح Edge • أو اكتب رسالتك.");
-        }
-      } else if (ev.error !== "aborted" && ev.error !== "service-not-allowed") {
+        // Google speech servers unreachable from this network — switch ONCE to
+        // the in-browser Whisper engine (no Google servers, works anywhere).
+        // No retry spam: one clean message, then the free offline engine.
+        engine = "whisper";
+        say("🎤 Google speech blocked on your network — switching to the FREE offline voice engine (runs inside your browser, no Google servers).\nخدمة جوجل محجوبة من شبكتك — أتحول لمحرك الصوت المجاني اللي يشتغل داخل متصفحك بلا سيرفرات جوجل.");
+        if (wantListening) startWhisperTurn();
+      } else if (ev.error !== "aborted" && ev.error !== "no-speech" && ev.error !== "service-not-allowed") {
         say("🎤 Voice error: " + ev.error);
       }
+      // no-speech / aborted: silently re-armed by onend — no spam
     };
     r.onend = function () {
+      if (engine !== "sr") return; // failover in progress
       setMicState(wantListening && !speaking ? "listening" : "off");
       if (wantListening && !speaking) {
         try { r.start(); return; } catch (e) {}
@@ -201,25 +186,118 @@
     return r;
   }
 
+  // ============ ENGINE 2: Whisper INSIDE the browser (failover, no servers) ============
+  var whisper = { ready: false, loading: false, pipe: null, loadingPromise: null, rec: null, timer: null, chunks: [], speechSeen: false, silenceMs: 0 };
+
+  function loadWhisper() {
+    if (whisper.ready) return Promise.resolve();
+    if (whisper.loading) return whisper.loadingPromise;
+    whisper.loading = true;
+    setMicState("loading");
+    say("🎤 First time only: downloading the free offline voice engine (~40 MB) — runs inside your browser, cached after this.\nأول مرة فقط: تنزيل محرك الصوت المجاني (~40 ميجا) — يشتغل داخل متصفحك وينحفظ بعدها.");
+    whisper.loadingPromise = import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.5.1")
+      .then(function (T) {
+        return T.pipeline("automatic-speech-recognition", "Xenova/whisper-tiny", { dtype: "q8", device: "wasm" });
+      })
+      .then(function (p) {
+        whisper.pipe = p; whisper.ready = true; whisper.loading = false;
+        say("🎤 ✅ Offline voice engine ready — the mic works from any network now.\nمحرك الصوت جاهز — المايك يشتغل من أي شبكة الحين.");
+        return p;
+      })
+      .catch(function (e) {
+        whisper.loading = false;
+        setMicState("error");
+        say("🎤 Voice engine download failed — check internet once, then click the mic again.\nفشل تنزيل محرك الصوت — تأكد من الإنترنت مرة واضغط المايك ثانية.");
+        throw e;
+      });
+    return whisper.loadingPromise;
+  }
+
+  function startWhisperTurn() {
+    loadWhisper().then(function () {
+      if (!wantListening) return null;
+      setMicState("listening");
+      micBtn.title = "Listening (offline engine)… stops automatically when you finish";
+      return navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true } });
+    }).then(function (stream) {
+      if (!stream) return;
+      var ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
+      var src = ctx.createMediaStreamSource(stream);
+      var proc = ctx.createScriptProcessor(4096, 1, 1);
+      whisper.chunks = []; whisper.speechSeen = false; whisper.silenceMs = 0;
+      proc.onaudioprocess = function (ev) {
+        var d = ev.inputBuffer.getChannelData(0);
+        whisper.chunks.push(new Float32Array(d));
+        var sum = 0;
+        for (var i = 0; i < d.length; i++) sum += d[i] * d[i];
+        var rms = Math.sqrt(sum / d.length);
+        if (rms > 0.008) { whisper.speechSeen = true; whisper.silenceMs = 0; }
+        else if (whisper.speechSeen) { whisper.silenceMs += (4096 / 16000) * 1000; }
+      };
+      src.connect(proc); proc.connect(ctx.destination);
+      whisper.rec = { stream: stream, ctx: ctx, proc: proc };
+      whisper.timer = setInterval(function () {
+        var totalSec = whisper.chunks.length * 4096 / 16000;
+        if ((whisper.speechSeen && whisper.silenceMs > 1300) || totalSec > 14) stopWhisperAndTranscribe();
+        if (!whisper.speechSeen && totalSec > 8) stopWhisperAndTranscribe();
+      }, 300);
+    }).catch(function (e) {
+      if (e && (e.name === "NotAllowedError" || e.name === "NotFoundError")) {
+        say("🎤 Mic blocked — allow microphone access for this site.\nالميكروفون محظور — اسمح بالوصول من إعدادات الموقع.");
+        wantListening = false; voiceActive = false; setMicState("error");
+      }
+    });
+  }
+
+  function stopWhisperAndTranscribe() {
+    if (!whisper.rec) return;
+    clearInterval(whisper.timer); whisper.timer = null;
+    var chunks = whisper.chunks;
+    try { whisper.rec.proc.disconnect(); } catch (e) {}
+    try { whisper.rec.stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+    try { whisper.rec.ctx.close(); } catch (e) {}
+    whisper.rec = null;
+    var total = 0;
+    chunks.forEach(function (c) { total += c.length; });
+    var audio = new Float32Array(total);
+    var off = 0;
+    chunks.forEach(function (c) { audio.set(c, off); off += c.length; });
+    setMicState(voiceActive ? "listening" : "off");
+    if (total < 16000) { // < 1s of audio = nothing said
+      say("🎤 Didn't hear anything — try again.\nما سمعت شي — جرّب مرة ثانية.");
+      if (wantListening && !speaking) setTimeout(startWhisperTurn, 400);
+      return;
+    }
+    whisper.pipe(audio, { chunk_length_s: 30, stride_length_s: 5 }).then(function (out) {
+      var text = (out && out.text ? out.text : String(out || "")).trim();
+      if (text) submitTranscript(text);
+      else if (wantListening && !speaking) setTimeout(startWhisperTurn, 400);
+    }).catch(function () {
+      say("🎤 Transcription hiccup — try again.\nخلل بالتحويل — جرّب مرة ثانية.");
+    });
+  }
+
+  // ---------- unified mic control ----------
   function startListening(silent) {
-    if (!hasSTT) return;
     wantListening = true;
-    if (!recog) recog = buildRecognizer();
-    try { recog.start(); setMicState("listening"); }
-    catch (e) { /* already started */ }
+    if (engine === "sr") {
+      if (!recog) recog = buildRecognizer();
+      try { recog.start(); setMicState("listening"); } catch (e) { /* already started */ }
+    } else {
+      startWhisperTurn();
+    }
     if (!silent) micBtn.title = "Listening… click to stop";
   }
 
   function stopListening() {
     wantListening = false;
-    netRetries = 0;
-    try { recog && recog.stop(); } catch (e) {}
+    if (engine === "sr") { try { recog && recog.stop(); } catch (e) {} }
+    else if (whisper.timer) stopWhisperAndTranscribe();
     setMicState("off");
     micBtn.title = "Voice chat — talk to AIOR";
   }
 
   micBtn.addEventListener("click", function () {
-    if (!hasSTT) return;
     voiceActive = !voiceActive;
     if (voiceActive) startListening(false);
     else { stopListening(); try { window.speechSynthesis.cancel(); } catch (e) {} }
@@ -227,7 +305,7 @@
 
   contChk.addEventListener("change", function () {
     continuous = contChk.checked;
-    if (continuous && !voiceActive) micBtn.click(); // turning on continuous starts the mic
+    if (continuous && !voiceActive) micBtn.click(); // continuous starts the mic
     if (!continuous) say("🎤 Continuous mode off — mic closes after each reply.");
   });
 
@@ -235,6 +313,7 @@
   window.AIOR_VOICE = {
     presets: PRESETS,
     speak: speak,
+    engine: function () { return engine; },
     isSpeaking: function () { return speaking; },
     voicesLoaded: function () { return listVoices().length; },
     isActive: function () { return voiceActive; }
