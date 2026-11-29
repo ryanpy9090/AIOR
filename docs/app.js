@@ -278,7 +278,8 @@
     var isAdmin = window.AIOR_IS_ADMIN === true;
     var email = "";
     try {
-      var au = JSON.parse(localStorage.getItem("aior_auth") || "null");
+      var raw = sessionStorage.getItem("aior_auth") || localStorage.getItem("aior_auth");
+      var au = raw ? JSON.parse(raw) : null;
       if (au && au.token) {
         var payload = JSON.parse(atob(au.token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
         email = payload.email || "";

@@ -27,6 +27,7 @@ var ADMIN_EMAIL = "ryan.anabtawi.pc@gmail.com";
 function publishIdentity(user) {
   if (!user) {
     window.AIOR_IS_ADMIN = false;
+    try { sessionStorage.removeItem("aior_auth"); } catch (e) {}
     try { localStorage.removeItem("aior_auth"); } catch (e) {}
     return;
   }
@@ -34,7 +35,7 @@ function publishIdentity(user) {
   window.AIOR_IS_ADMIN = isAdmin;
   user.getIdToken().then(function (tok) {
     window.AIOR_IS_ADMIN = isAdmin; // re-confirm after refresh
-    try { localStorage.setItem("aior_auth", JSON.stringify({ token: tok })); } catch (e) {}
+    try { sessionStorage.setItem("aior_auth", JSON.stringify({ token: tok })); } catch (e) {}
   }).catch(function () {});
 }
 // keep it fresh — the ID token expires after 1h, so refresh the flag every 10 min
@@ -44,7 +45,10 @@ function setBtnSignedIn(user) {
   var ADMIN_EMAIL = "ryan.anabtawi.pc@gmail.com";
   var isAdmin = user.email && user.email.toLowerCase() === ADMIN_EMAIL;
   var tier = isAdmin ? "👑 Admin" : "Signed in";
-  authBtn.textContent = "👤 " + user.displayName.split(" ")[0] + " · " + tier + " · Sign out";
+  // displayName can be null on some Google accounts — never crash here or the
+  // button stays stuck on "Sign in with Google" after a successful sign-in
+  var name = (user.displayName || (user.email ? user.email.split("@")[0] : "User")).split(" ")[0];
+  authBtn.textContent = "👤 " + name + " · " + tier + " · Sign out";
   authBtn.title = "Signed in as " + user.email + " (tier: " + tier + ") — session stays on THIS device only";
   authBtn.classList.add("signed-in");
   if (isAdmin) authBtn.classList.add("admin");
@@ -74,6 +78,21 @@ getRedirectResult(auth).catch(function (err) {
   setBtnSignedOut();
   authBtn.title = "Sign-in failed: " + (err && err.code ? err.code : "unknown");
 });
+
+// instant button restore: while Firebase spins up after the redirect, show the
+// signed-in state from the stored token so the user never sees a stale
+// "Sign in with Google" button after signing in
+(function earlyRestore() {
+  try {
+    var raw = sessionStorage.getItem("aior_auth") || localStorage.getItem("aior_auth");
+    if (!raw) return;
+    var tok = JSON.parse(raw).token;
+    var p = JSON.parse(atob(tok.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+    if (p.exp * 1000 > Date.now() && p.email) {
+      setBtnSignedIn({ email: p.email, displayName: p.name || null });
+    }
+  } catch (e) {}
+})();
 
 onAuthStateChanged(auth, function (user) {
   if (user) {
