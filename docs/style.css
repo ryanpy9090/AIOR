@@ -275,3 +275,4 @@ body {
   padding: 7px 12px; font-size: 13px; cursor: pointer; white-space: nowrap;
 }
 .limits-btn:hover { border-color: var(--accent); }
+.voice-btn.mic-error { border-color: #e05252; color: #e05252; animation: none; }

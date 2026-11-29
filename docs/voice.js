@@ -142,6 +142,16 @@
   var recog = null;
   var wantListening = false;
 
+  // network errors (Google speech servers unreachable — VPN/region/firewall)
+  // retry with backoff, then stop and tell the user what actually works
+  var netRetries = 0;
+  var NET_BACKOFF_MS = [1000, 3000, 8000];
+  function setMicState(state) {
+    micBtn.classList.remove("recording", "mic-error");
+    if (state === "listening") micBtn.classList.add("recording");
+    if (state === "error") micBtn.classList.add("mic-error");
+  }
+
   function buildRecognizer() {
     var r = new SR();
     r.lang = /[؟\u0600-\u06FF]/.test(document.getElementById("input").value) ? "ar-SA" : (navigator.language || "en-US");
@@ -149,6 +159,7 @@
     r.maxAlternatives = 1;
     r.continuous = false; // one phrase per turn; continuous mode re-arms automatically
     r.onresult = function (ev) {
+      netRetries = 0; // success resets the backoff
       var text = "";
       for (var i = 0; i < ev.results.length; i++) {
         if (ev.results[i].isFinal) text += ev.results[i][0].transcript;
@@ -160,17 +171,29 @@
       }
     };
     r.onerror = function (ev) {
-      if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
+      if (ev.error === "not-allowed") {
         say("🎤 Mic blocked — allow microphone access for this site (puzzle icon → microphone → allow).\nالميكروفون محظور — اسمح بالوصول من إعدادات الموقع.");
-        wantListening = false; voiceActive = false; micBtn.classList.remove("recording");
+        wantListening = false; voiceActive = false; setMicState("error");
       } else if (ev.error === "no-speech") {
-        say("🎤 Didn't hear anything — try again.\nما سمعت شي — جرّب مرة ثانية.");
-      } else if (ev.error !== "aborted") {
+        // silent — recognizer restarts via onend, no spam
+      } else if (ev.error === "network") {
+        if (netRetries < NET_BACKOFF_MS.length) {
+          var wait = NET_BACKOFF_MS[netRetries++];
+          say("🎤 Speech service hiccup — retrying in " + Math.round(wait / 1000) + "s… (" + netRetries + "/3)\nخلل مؤقت بالخدمة — أعيد المحاولة بعد " + Math.round(wait / 1000) + " ثانية…");
+          setTimeout(function () {
+            if (wantListening) { try { recog.stop(); } catch (e) {} }
+          }, wait);
+        } else {
+          netRetries = 0;
+          wantListening = false; voiceActive = false; setMicState("error");
+          say("🎤 ⚠ Google's speech service is unreachable from your network (VPN/region/firewall can cause this).\n\nFixes that work:\n• Turn your VPN off (or on)\n• Try Microsoft Edge — it uses a different speech service\n• Or just type your message\n\nخدمة التعرف على الصوت من جوجل ما توصل من شبكتك.\nالحلول: أطفئ/شغّل VPN • جرّب متصفح Edge • أو اكتب رسالتك.");
+        }
+      } else if (ev.error !== "aborted" && ev.error !== "service-not-allowed") {
         say("🎤 Voice error: " + ev.error);
       }
     };
     r.onend = function () {
-      micBtn.classList.remove("recording");
+      setMicState(wantListening && !speaking ? "listening" : "off");
       if (wantListening && !speaking) {
         try { r.start(); return; } catch (e) {}
       }
@@ -182,15 +205,16 @@
     if (!hasSTT) return;
     wantListening = true;
     if (!recog) recog = buildRecognizer();
-    try { recog.start(); micBtn.classList.add("recording"); }
+    try { recog.start(); setMicState("listening"); }
     catch (e) { /* already started */ }
     if (!silent) micBtn.title = "Listening… click to stop";
   }
 
   function stopListening() {
     wantListening = false;
+    netRetries = 0;
     try { recog && recog.stop(); } catch (e) {}
-    micBtn.classList.remove("recording");
+    setMicState("off");
     micBtn.title = "Voice chat — talk to AIOR";
   }
 
