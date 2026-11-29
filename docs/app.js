@@ -188,8 +188,8 @@
 
     if (!isAdmin) {
       var now = Date.now();
-      var COOLDOWN_MS = 30000;          // min 30s between messages
-      var DAY_LIMIT = 100;              // max 100 replies per day
+      var COOLDOWN_MS = 15000;          // min 15s between messages
+      var DAY_LIMIT = 250;              // max 250 replies per day
       var st = {};
       try { st = JSON.parse(localStorage.getItem("aior_rate") || "{}"); } catch (err) {}
       if (!st.day || st.day !== new Date().toISOString().slice(0, 10)) {
@@ -202,7 +202,7 @@
         return;
       }
       if ((st.count || 0) >= DAY_LIMIT) {
-        addBubble("ai", "🚫 Daily limit reached (100 messages). Come back tomorrow!\nوصلت الحد اليومي (100 رسالة). ارجع بكرة!");
+        addBubble("ai", "🚫 Daily limit reached (250 messages). Come back tomorrow!\nوصلت الحد اليومي (250 رسالة). ارجع بكرة!");
         return;
       }
       st.last = now;
