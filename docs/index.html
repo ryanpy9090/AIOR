@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AIOR</title>
+<meta name="description" content="AIOR — cloud AI chat. Free, no key.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">A</div>
+      <div class="titles">
+        <h1>AIOR</h1>
+        <p class="subtitle">cloud · free · no key</p>
+      </div>
+    </div>
+    <button id="clearBtn" class="clear-btn" title="Clear conversation — مسح المحادثة" aria-label="Clear conversation">⟳</button>
+  </header>
+
+  <section id="chat" class="chat" aria-live="polite">
+    <div class="welcome">
+      <p class="welcome-title">AIOR</p>
+      <p class="welcome-en">Ask me anything — I reply in English or Gulf Arabic.</p>
+      <p class="welcome-ar">اسألني أي شي — أرد بالإنجليزي أو الغلفي.</p>
+    </div>
+  </section>
+
+  <form id="composer" class="composer" autocomplete="off">
+    <input id="input" type="text" dir="auto"
+      placeholder="Type a message… اكتب رسالتك"
+      aria-label="Message — الرسالة" maxlength="4000">
+    <button id="sendBtn" type="submit" aria-label="Send — إرسال">
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+        <path d="M3 20.5 21.5 12 3 3.5 3 10l12 2-12 2z" fill="currentColor"/>
+      </svg>
+    </button>
+  </form>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
