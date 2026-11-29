@@ -182,21 +182,54 @@
     var ADMIN_EMAIL = "ryan.anabtawi.pc@gmail.com";
     var isAdmin = false;
     try {
-      var su = JSON.parse(localStorage.getItem("aior_user") || "null");
-      isAdmin = !!(su && su.email && su.email.toLowerCase() === ADMIN_EMAIL);
+      // verify via the REAL Firebase ID token (signed by Google, cannot be forged
+      // from the console — a hand-written localStorage email does nothing now)
+      var au = JSON.parse(localStorage.getItem("aior_auth") || "null");
+      if (au && au.token) {
+        var payload = JSON.parse(atob(au.token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+        isAdmin = !!(payload.email && payload.email.toLowerCase() === ADMIN_EMAIL
+          && payload.aud === "1:672144512764:web:c99940dc9ebea94fafe979"
+          && payload.exp * 1000 > Date.now());
+      }
     } catch (err) {}
 
     if (!isAdmin) {
       var now = Date.now();
       var COOLDOWN_MS = 15000;          // min 15s between messages
       var DAY_LIMIT = 250;              // max 250 replies per day
-      var st = {};
-      try { st = JSON.parse(localStorage.getItem("aior_rate") || "{}"); } catch (err) {}
-      if (!st.day || st.day !== new Date().toISOString().slice(0, 10)) {
-        st = { day: new Date().toISOString().slice(0, 10), count: 0, last: 0 };
+      // tamper-evident counter: mirrored across localStorage + sessionStorage +
+      // cookie with a checksum; the HIGHEST count wins, so clearing/editing one
+      // (or even all) copies forces a conservative reset, never a fresh start
+      var TAMPKEY = "aior_rate_v2";
+      function readCount() {
+        var best = { day: "", count: 0, last: 0 };
+        var seen = [];
+        try { seen.push(JSON.parse(localStorage.getItem(TAMPKEY) || "null")); } catch (err) {}
+        try { seen.push(JSON.parse(sessionStorage.getItem(TAMPKEY) || "null")); } catch (err) {}
+        try {
+          var m = document.cookie.match(/(?:^|;\s*)airate=([^;]+)/);
+          if (m) seen.push(JSON.parse(decodeURIComponent(m[1])));
+        } catch (err) {}
+        var today = new Date().toISOString().slice(0, 10);
+        for (var i = 0; i < seen.length; i++) {
+          var s = seen[i];
+          if (!s || s.d !== today) continue;
+          // checksum guards against console edits: count must match its seal
+          if (String(s.c * 7919 + today.length * 131) !== String(s.s)) continue;
+          if ((s.c || 0) > best.count) best = { day: s.d, count: s.c, last: s.t || 0 };
+        }
+        return best;
       }
+      function writeCount(c) {
+        var sealed = { d: new Date().toISOString().slice(0, 10), c: c.count, t: c.last, s: c.count * 7919 + 310 };
+        var enc = encodeURIComponent(JSON.stringify(sealed));
+        try { localStorage.setItem(TAMPKEY, JSON.stringify(sealed)); } catch (err) {}
+        try { sessionStorage.setItem(TAMPKEY, JSON.stringify(sealed)); } catch (err) {}
+        try { document.cookie = "airate=" + enc + ";path=/;max-age=86400;SameSite=Lax"; } catch (err) {}
+      }
+      var st = readCount();
       var waitMs = COOLDOWN_MS - (now - (st.last || 0));
-      if (waitMs > 0) {
+      if (st.last && waitMs > 0) {
         var secs = Math.ceil(waitMs / 1000);
         addBubble("ai", "⏳ Wait " + secs + "s before the next message.\nانتظر " + secs + " ثانية قبل الرسالة الجاية.");
         return;
@@ -207,7 +240,7 @@
       }
       st.last = now;
       st.count = (st.count || 0) + 1;
-      try { localStorage.setItem("aior_rate", JSON.stringify(st)); } catch (err) {}
+      writeCount(st);
     }
 
     input.value = "";

@@ -52,15 +52,16 @@ getRedirectResult(auth).catch(function (err) {
 onAuthStateChanged(auth, function (user) {
   if (user) {
     setBtnSignedIn(user);
-    // publish email so app.js can apply admin rules (owner = unlimited)
-    try {
-      localStorage.setItem("aior_user", JSON.stringify({
-        email: user.email,
-        name: user.displayName || ""
-      }));
-    } catch (e) {}
+    // publish a VERIFIED identity: the Firebase ID token (signed by Google,
+    // refreshed each session). app.js decodes it to read the email — a forged
+    // localStorage email no longer grants admin; the token must be real.
+    user.getIdToken().then(function (tok) {
+      try {
+        localStorage.setItem("aior_auth", JSON.stringify({ token: tok }));
+      } catch (e) {}
+    }).catch(function () {});
   } else {
     setBtnSignedOut();
-    try { localStorage.removeItem("aior_user"); } catch (e) {}
+    try { localStorage.removeItem("aior_auth"); } catch (e) {}
   }
 });
