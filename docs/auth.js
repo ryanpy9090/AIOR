@@ -17,6 +17,24 @@ var auth = getAuth(app);
 var provider = new GoogleAuthProvider();
 
 var authBtn = document.getElementById("authBtn");
+var ADMIN_EMAIL = "ryan.anabtawi.pc@gmail.com";
+
+// publish admin flag for app.js — refreshed with the token so it never goes stale
+function publishIdentity(user) {
+  if (!user) {
+    window.AIOR_IS_ADMIN = false;
+    try { localStorage.removeItem("aior_auth"); } catch (e) {}
+    return;
+  }
+  var isAdmin = !!(user.email && user.email.toLowerCase() === ADMIN_EMAIL);
+  window.AIOR_IS_ADMIN = isAdmin;
+  user.getIdToken().then(function (tok) {
+    window.AIOR_IS_ADMIN = isAdmin; // re-confirm after refresh
+    try { localStorage.setItem("aior_auth", JSON.stringify({ token: tok })); } catch (e) {}
+  }).catch(function () {});
+}
+// keep it fresh — the ID token expires after 1h, so refresh the flag every 10 min
+setInterval(function () { publishIdentity(auth.currentUser); }, 10 * 60 * 1000);
 
 function setBtnSignedIn(user) {
   var ADMIN_EMAIL = "ryan.anabtawi.pc@gmail.com";
@@ -56,16 +74,9 @@ getRedirectResult(auth).catch(function (err) {
 onAuthStateChanged(auth, function (user) {
   if (user) {
     setBtnSignedIn(user);
-    // publish a VERIFIED identity: the Firebase ID token (signed by Google,
-    // refreshed each session). app.js decodes it to read the email — a forged
-    // localStorage email no longer grants admin; the token must be real.
-    user.getIdToken().then(function (tok) {
-      try {
-        localStorage.setItem("aior_auth", JSON.stringify({ token: tok }));
-      } catch (e) {}
-    }).catch(function () {});
+    publishIdentity(user);
   } else {
     setBtnSignedOut();
-    try { localStorage.removeItem("aior_auth"); } catch (e) {}
+    publishIdentity(null);
   }
 });

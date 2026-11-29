@@ -179,19 +179,9 @@
     if (!userText) return;
 
     // ---- rate limits: everyone gets a fair share; admin (signed-in owner) unlimited ----
-    var ADMIN_EMAIL = "ryan.anabtawi.pc@gmail.com";
-    var isAdmin = false;
-    try {
-      // verify via the REAL Firebase ID token (signed by Google, cannot be forged
-      // from the console — a hand-written localStorage email does nothing now)
-      var au = JSON.parse(localStorage.getItem("aior_auth") || "null");
-      if (au && au.token) {
-        var payload = JSON.parse(atob(au.token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
-        isAdmin = !!(payload.email && payload.email.toLowerCase() === ADMIN_EMAIL
-          && payload.aud === "1:672144512764:web:c99940dc9ebea94fafe979"
-          && payload.exp * 1000 > Date.now());
-      }
-    } catch (err) {}
+    // auth.js sets window.AIOR_IS_ADMIN from the REAL Firebase session (verified
+    // Google token) — a forged localStorage email does nothing.
+    var isAdmin = window.AIOR_IS_ADMIN === true;
 
     if (!isAdmin) {
       var now = Date.now();
@@ -270,16 +260,13 @@
   // ---- limits panel: everyone can see their tier + usage ----
   var limitsBtn = document.getElementById("limitsBtn");
   limitsBtn.addEventListener("click", function () {
-    var isAdmin = false;
+    var isAdmin = window.AIOR_IS_ADMIN === true;
     var email = "";
     try {
       var au = JSON.parse(localStorage.getItem("aior_auth") || "null");
       if (au && au.token) {
         var payload = JSON.parse(atob(au.token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
         email = payload.email || "";
-        isAdmin = !!(email && email.toLowerCase() === "ryan.anabtawi.pc@gmail.com"
-          && payload.aud === "1:672144512764:web:c99940dc9ebea94fafe979"
-          && payload.exp * 1000 > Date.now());
       }
     } catch (err) {}
     var today = new Date().toISOString().slice(0, 10);
