@@ -45,31 +45,43 @@
     return msgs.concat(trimmed);
   }
 
+  function fetchWithTimeout(url, opts, ms) {
+    return fetch(url, Object.assign({}, opts, { signal: AbortSignal.timeout(ms) }));
+  }
+
+  function fetchOk(res) {
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    return res.text();
+  }
+
+  function nonEmpty(text) {
+    if (!text || !text.trim()) throw new Error("empty");
+    return text.trim();
+  }
+
+  function delay(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+  // try POST with 2 attempts, then GET with 2 attempts; each attempt 45s timeout
   function askAI(userText, bubble) {
     var messages = buildMessages().concat([{ role: "user", content: userText }]);
+    var prompt = messages.map(function (m) { return m.content; }).join("\n\n");
 
-    // POST pattern (primary): {"messages":[...],"model":"openai"} -> plain text
-    return fetch(API_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messages: messages, model: "openai" })
-    }).then(function (res) {
-      if (!res.ok) throw new Error("POST " + res.status);
-      return res.text();
-    }).then(function (text) {
-      if (!text || !text.trim()) throw new Error("empty");
-      return text.trim();
-    }).catch(function () {
-      // GET fallback: https://text.pollinations.ai/<url-encoded prompt>
-      var prompt = messages.map(function (m) { return m.content; }).join("\n");
-      return fetch(API_URL + encodeURIComponent(prompt)).then(function (res) {
-        if (!res.ok) throw new Error("GET " + res.status);
-        return res.text();
-      }).then(function (text) {
-        if (!text || !text.trim()) throw new Error("empty");
-        return text.trim();
-      });
-    });
+    function tryPost() {
+      return fetchWithTimeout(API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messages: messages, model: "openai" })
+      }, 45000).then(fetchOk).then(nonEmpty);
+    }
+    function tryGet() {
+      return fetchWithTimeout(API_URL + encodeURIComponent(prompt), {}, 45000)
+        .then(fetchOk).then(nonEmpty);
+    }
+
+    return tryPost()
+      .catch(function () { return delay(1500).then(tryPost); })
+      .catch(function () { return delay(2500).then(tryGet); })
+      .catch(function () { return delay(2500).then(tryGet); });
   }
 
   form.addEventListener("submit", function (e) {
