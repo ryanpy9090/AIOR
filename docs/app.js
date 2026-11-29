@@ -267,6 +267,36 @@
     });
   });
 
+  // ---- limits panel: everyone can see their tier + usage ----
+  var limitsBtn = document.getElementById("limitsBtn");
+  limitsBtn.addEventListener("click", function () {
+    var isAdmin = false;
+    var email = "";
+    try {
+      var au = JSON.parse(localStorage.getItem("aior_auth") || "null");
+      if (au && au.token) {
+        var payload = JSON.parse(atob(au.token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+        email = payload.email || "";
+        isAdmin = !!(email && email.toLowerCase() === "ryan.anabtawi.pc@gmail.com"
+          && payload.aud === "1:672144512764:web:c99940dc9ebea94fafe979"
+          && payload.exp * 1000 > Date.now());
+      }
+    } catch (err) {}
+    var today = new Date().toISOString().slice(0, 10);
+    var used = 0;
+    try {
+      var s = JSON.parse(localStorage.getItem("aior_rate_v2") || "null");
+      if (s && s.d === today && String(s.c * 7919 + today.length * 131) === String(s.s)) used = s.c;
+    } catch (err) {}
+    var tier = isAdmin ? "👑 Admin" : "Basic";
+    var lines = isAdmin
+      ? ["Tier: 👑 Admin — unlimited", "Limits: none — all models open for you"]
+      : ["Tier: Basic", "Cooldown: 15s between messages", "Daily limit: 250 messages", "Used today: " + used + " / 250",
+         "Models: all 4 pickers available (style presets)"];
+    addBubble("ai", "📊 Your account\nحسابك\n\n• Tier: " + tier + (email ? "\n• Account: " + email : "\n• Not signed in — Sign in with Google for higher tiers")
+      + "\n\n" + lines.join("\n"));
+  });
+
   clearBtn.addEventListener("click", function () {
     history = [];
     chatEl.innerHTML = "";

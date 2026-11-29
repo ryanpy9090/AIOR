@@ -206,3 +206,13 @@ body {
 }
 .auth-btn:hover { border-color: var(--accent); }
 .auth-btn.signed-in { border-color: #34a853; color: #7ee2a0; }
+
+/* tier badge on signed-in button */
+.auth-btn.admin { border-color: #f5b83d; color: #f8d38a; font-weight: 600; }
+/* limits button */
+.limits-btn {
+  background: var(--bg); color: var(--text);
+  border: 1px solid var(--border); border-radius: 10px;
+  padding: 7px 12px; font-size: 13px; cursor: pointer; white-space: nowrap;
+}
+.limits-btn:hover { border-color: var(--accent); }

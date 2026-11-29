@@ -19,9 +19,13 @@ var provider = new GoogleAuthProvider();
 var authBtn = document.getElementById("authBtn");
 
 function setBtnSignedIn(user) {
-  authBtn.textContent = "👤 " + user.displayName.split(" ")[0] + " · Sign out";
-  authBtn.title = "Signed in as " + user.email + " — click to sign out";
+  var ADMIN_EMAIL = "ryan.anabtawi.pc@gmail.com";
+  var isAdmin = user.email && user.email.toLowerCase() === ADMIN_EMAIL;
+  var tier = isAdmin ? "👑 Admin" : "Basic";
+  authBtn.textContent = "👤 " + user.displayName.split(" ")[0] + " · " + tier + " · Sign out";
+  authBtn.title = "Signed in as " + user.email + " (tier: " + tier + ") — click to sign out";
   authBtn.classList.add("signed-in");
+  if (isAdmin) authBtn.classList.add("admin");
 }
 
 function setBtnSignedOut() {
