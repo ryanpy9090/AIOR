@@ -178,6 +178,38 @@
     var userText = input.value.trim();
     if (!userText) return;
 
+    // ---- rate limits: everyone gets a fair share; admin (signed-in owner) unlimited ----
+    var ADMIN_EMAIL = "ryan.anabtawi.pc@gmail.com";
+    var isAdmin = false;
+    try {
+      var su = JSON.parse(localStorage.getItem("aior_user") || "null");
+      isAdmin = !!(su && su.email && su.email.toLowerCase() === ADMIN_EMAIL);
+    } catch (err) {}
+
+    if (!isAdmin) {
+      var now = Date.now();
+      var COOLDOWN_MS = 30000;          // min 30s between messages
+      var DAY_LIMIT = 100;              // max 100 replies per day
+      var st = {};
+      try { st = JSON.parse(localStorage.getItem("aior_rate") || "{}"); } catch (err) {}
+      if (!st.day || st.day !== new Date().toISOString().slice(0, 10)) {
+        st = { day: new Date().toISOString().slice(0, 10), count: 0, last: 0 };
+      }
+      var waitMs = COOLDOWN_MS - (now - (st.last || 0));
+      if (waitMs > 0) {
+        var secs = Math.ceil(waitMs / 1000);
+        addBubble("ai", "⏳ Wait " + secs + "s before the next message.\nانتظر " + secs + " ثانية قبل الرسالة الجاية.");
+        return;
+      }
+      if ((st.count || 0) >= DAY_LIMIT) {
+        addBubble("ai", "🚫 Daily limit reached (100 messages). Come back tomorrow!\nوصلت الحد اليومي (100 رسالة). ارجع بكرة!");
+        return;
+      }
+      st.last = now;
+      st.count = (st.count || 0) + 1;
+      try { localStorage.setItem("aior_rate", JSON.stringify(st)); } catch (err) {}
+    }
+
     input.value = "";
     addBubble("user", userText);
 

@@ -52,7 +52,15 @@ getRedirectResult(auth).catch(function (err) {
 onAuthStateChanged(auth, function (user) {
   if (user) {
     setBtnSignedIn(user);
+    // publish email so app.js can apply admin rules (owner = unlimited)
+    try {
+      localStorage.setItem("aior_user", JSON.stringify({
+        email: user.email,
+        name: user.displayName || ""
+      }));
+    } catch (e) {}
   } else {
     setBtnSignedOut();
+    try { localStorage.removeItem("aior_user"); } catch (e) {}
   }
 });
