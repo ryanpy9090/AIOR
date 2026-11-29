@@ -221,7 +221,7 @@
         return best;
       }
       function writeCount(c) {
-        var sealed = { d: new Date().toISOString().slice(0, 10), c: c.count, t: c.last, s: c.count * 7919 + 310 };
+        var sealed = { d: new Date().toISOString().slice(0, 10), c: c.count, t: c.last, s: c.count * 7919 + new Date().toISOString().slice(0, 10).length * 131 };
         var enc = encodeURIComponent(JSON.stringify(sealed));
         try { localStorage.setItem(TAMPKEY, JSON.stringify(sealed)); } catch (err) {}
         try { sessionStorage.setItem(TAMPKEY, JSON.stringify(sealed)); } catch (err) {}
