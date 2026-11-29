@@ -160,3 +160,39 @@ body {
   .composer { padding: 10px 10px; padding-bottom: max(10px, env(safe-area-inset-bottom)); }
   .bubble { font-size: 0.9rem; }
 }
+
+/* ---------- model picker ---------- */
+.controls { display: flex; align-items: center; gap: 8px; }
+.model-picker {
+  background: var(--bg); color: var(--text);
+  border: 1px solid var(--border); border-radius: 10px;
+  padding: 7px 10px; font-size: 13px; cursor: pointer; outline: none;
+  max-width: 190px;
+}
+.model-picker:hover, .model-picker:focus { border-color: var(--accent); }
+
+/* ---------- code blocks ---------- */
+.bubble .codeblock {
+  margin: 10px 0; background: #0a0e14; border: 1px solid var(--border);
+  border-radius: 10px; overflow: hidden; max-width: 100%;
+}
+.codebar {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 5px 10px; background: #141a24; border-bottom: 1px solid var(--border);
+}
+.codebar span { font-size: 11px; color: var(--text-dim); font-family: Consolas, monospace; text-transform: lowercase; }
+.copybtn {
+  background: transparent; color: var(--text-dim); border: 1px solid var(--border);
+  border-radius: 6px; padding: 2px 10px; font-size: 11px; cursor: pointer;
+}
+.copybtn:hover { color: var(--text); border-color: var(--accent); }
+.block-code {
+  display: block; padding: 12px; overflow-x: auto;
+  font-family: Consolas, "Cascadia Mono", monospace; font-size: 13px;
+  line-height: 1.55; color: #d4d4d4; white-space: pre; tab-size: 4;
+}
+.inline-code {
+  font-family: Consolas, "Cascadia Mono", monospace; font-size: 0.92em;
+  background: #0a0e14; border: 1px solid var(--border); border-radius: 5px;
+  padding: 1px 6px; color: #79c0ff;
+}

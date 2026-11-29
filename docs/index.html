@@ -17,7 +17,15 @@
         <p class="subtitle">cloud · free · no key</p>
       </div>
     </div>
-    <button id="clearBtn" class="clear-btn" title="Clear conversation — مسح المحادثة" aria-label="Clear conversation">⟳</button>
+    <div class="controls">
+      <select id="modelSel" class="model-picker" title="AI model — اختر الموديل">
+        <option value="openai-fast">⚡ Fast · GPT-6 Luna</option>
+        <option value="qwen-coder">💻 Qwen Coder</option>
+        <option value="openai-large">🧠 Large · smartest</option>
+        <option value="deepseek-reasoning">🔍 DeepSeek · thinks</option>
+      </select>
+      <button id="clearBtn" class="clear-btn" title="Clear conversation — مسح المحادثة" aria-label="Clear conversation">⟳</button>
+    </div>
   </header>
 
   <section id="chat" class="chat" aria-live="polite">

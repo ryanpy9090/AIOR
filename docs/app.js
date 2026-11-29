@@ -11,6 +11,20 @@
   var input = document.getElementById("input");
   var sendBtn = document.getElementById("sendBtn");
   var clearBtn = document.getElementById("clearBtn");
+  var modelSel = document.getElementById("modelSel");
+
+  // restore last chosen model
+  try {
+    var saved = localStorage.getItem("aior_model");
+    if (saved && modelSel.querySelector('option[value="' + saved + '"]')) {
+      modelSel.value = saved;
+    }
+  } catch (e) {}
+  modelSel.addEventListener("change", function () {
+    try { localStorage.setItem("aior_model", modelSel.value); } catch (e) {}
+  });
+
+  function currentModel() { return modelSel.value || "openai-fast"; }
 
   // conversation history: [{role, content}] — user + assistant turns only
   var history = [];
@@ -61,6 +75,71 @@
 
   function delay(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
+  // Render AI text with ``` fenced code blocks + inline `code`. XSS-safe:
+  // every character is HTML-escaped FIRST, then structure is added via DOM.
+  function escapeHtml(s) {
+    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+
+  function renderRich(text) {
+    var frag = document.createDocumentFragment();
+    var parts = text.split(/```/); // odd indexes = fenced code
+    for (var i = 0; i < parts.length; i++) {
+      if (i % 2 === 0) {
+        // prose: inline `code` + line breaks
+        var span = document.createElement("span");
+        var prose = parts[i];
+        var inlineSplit = prose.split(/`([^`\n]+)`/); // odd = inline code
+        for (var k = 0; k < inlineSplit.length; k++) {
+          if (k % 2 === 1) {
+            var code = document.createElement("code");
+            code.className = "inline-code";
+            code.textContent = inlineSplit[k];
+            span.appendChild(code);
+          } else if (inlineSplit[k]) {
+            span.appendChild(document.createTextNode(inlineSplit[k]));
+          }
+        }
+        frag.appendChild(span);
+      } else {
+        // fenced block: first line may be a language label
+        var raw = parts[i].replace(/^\n+/, "");
+        var nl = raw.indexOf("\n");
+        var lang = "", body = raw;
+        if (nl > -1 && nl <= 20 && /^[a-zA-Z0-9+#-]*$/.test(raw.substring(0, nl).trim())) {
+          lang = raw.substring(0, nl).trim();
+          body = raw.substring(nl + 1);
+        }
+        var pre = document.createElement("div");
+        pre.className = "codeblock";
+        var bar = document.createElement("div");
+        bar.className = "codebar";
+        var label = document.createElement("span");
+        label.textContent = lang || "code";
+        var copy = document.createElement("button");
+        copy.type = "button";
+        copy.className = "copybtn";
+        copy.textContent = "Copy";
+        copy.addEventListener("click", function () {
+          var codeEl = this.parentNode.parentNode.querySelector("code");
+          var self = this;
+          function done() { self.textContent = "✓ Copied"; setTimeout(function () { self.textContent = "Copy"; }, 1500); }
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(codeEl.textContent).then(done, done);
+          } else { done(); }
+        });
+        bar.appendChild(label); bar.appendChild(copy);
+        var codeBlock = document.createElement("code");
+        codeBlock.className = "block-code";
+        codeBlock.textContent = body.replace(/\n+$/, "");
+        pre.appendChild(bar); pre.appendChild(codeBlock);
+        frag.appendChild(pre);
+      }
+    }
+    return frag;
+  }
+
   // try POST with 2 attempts, then GET with 2 attempts; each attempt 45s timeout
   function askAI(userText, bubble) {
     var messages = buildMessages().concat([{ role: "user", content: userText }]);
@@ -70,7 +149,7 @@
       return fetchWithTimeout(API_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: messages, model: "openai" })
+        body: JSON.stringify({ messages: messages, model: currentModel() })
       }, 45000).then(fetchOk).then(nonEmpty);
     }
     function tryGet() {
@@ -97,8 +176,9 @@
     bubble.classList.add("loading");
 
     askAI(userText, bubble).then(function (reply) {
-      bubble.textContent = reply;
       bubble.classList.remove("loading");
+      bubble.textContent = "";
+      bubble.appendChild(renderRich(reply)); // code blocks + inline code, XSS-safe
       history.push({ role: "user", content: userText });
       history.push({ role: "assistant", content: reply });
       history = history.slice(-MEMORY_LIMIT);
