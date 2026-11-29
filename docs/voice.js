@@ -141,6 +141,15 @@
   function submitTranscript(text) {
     text = String(text || "").trim();
     if (!text) return false;
+    // Whisper/GSR artifacts: "[INAUDIBLE]", "[BLANK_AUDIO]", "[MUSIC]", brackets-only,
+    // punctuation-only — never submit these as messages (wastes the daily limit)
+    if (/^\[.*\]$/.test(text) || !/[\p{L}\p{N}\u0600-\u06FF]/u.test(text)) {
+      // junk transcript: silently re-arm the mic if still active
+      if (wantListening && !speaking && voiceActive) {
+        setTimeout(function () { if (wantListening && !speaking) (engine === "sr" ? startListening(true) : startWhisperTurn()); }, 400);
+      }
+      return false;
+    }
     say("🎤 You said: " + text);
     if (typeof window.AIOR_SUBMIT === "function") { window.AIOR_SUBMIT(text); return true; }
     return false;
@@ -197,7 +206,12 @@
     say("🎤 First time only: downloading the free offline voice engine (~40 MB) — runs inside your browser, cached after this.\nأول مرة فقط: تنزيل محرك الصوت المجاني (~40 ميجا) — يشتغل داخل متصفحك وينحفظ بعدها.");
     whisper.loadingPromise = import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.5.1")
       .then(function (T) {
-        return T.pipeline("automatic-speech-recognition", "Xenova/whisper-tiny", { dtype: "q8", device: "wasm" });
+        // multilingual model + auto language detection → Arabic works too
+        return T.pipeline("automatic-speech-recognition", "Xenova/whisper-tiny", { dtype: "q8", device: "wasm" })
+          .then(function (p) {
+            try { p.model.generation_config.language = null; p.model.generation_config.task = "transcribe"; } catch (err) {}
+            return p;
+          });
       })
       .then(function (p) {
         whisper.pipe = p; whisper.ready = true; whisper.loading = false;
@@ -268,7 +282,7 @@
       if (wantListening && !speaking) setTimeout(startWhisperTurn, 400);
       return;
     }
-    whisper.pipe(audio, { chunk_length_s: 30, stride_length_s: 5 }).then(function (out) {
+    whisper.pipe(audio, { chunk_length_s: 30, stride_length_s: 5, language: null, task: "transcribe" }).then(function (out) {
       var text = (out && out.text ? out.text : String(out || "")).trim();
       if (text) submitTranscript(text);
       else if (wantListening && !speaking) setTimeout(startWhisperTurn, 400);

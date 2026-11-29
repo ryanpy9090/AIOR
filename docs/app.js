@@ -170,7 +170,21 @@
     return tryPost()
       .catch(function () { return delay(1500).then(tryPost); })
       .catch(function () { return delay(2500).then(tryGet); })
-      .catch(function () { return delay(2500).then(tryGet); });
+      .catch(function () { return delay(2500).then(tryGet); })
+      .catch(function () { return delay(5000).then(tryGet); }); // last long-backoff retry
+  }
+
+  // accurate error message: the free AI API rate-limits per IP (~45s between
+  // requests) — telling the user to "check your internet" is wrong and confusing
+  function friendlyError(err) {
+    var msg = String(err && (err.message || err) || "");
+    if (msg.indexOf("429") > -1 || msg.indexOf("HTTP 4") > -1) {
+      return "🚦 The free AI service is busy — wait ~1 minute and send again.\nالخدمة المجانية مشغولة — انتظر دقيقة تقريبًا وأعد الإرسال.";
+    }
+    if (msg.indexOf("TimeoutError") > -1 || msg.indexOf("timeout") > -1 || msg.indexOf("abort") > -1) {
+      return "⏱ The AI took too long to answer — try again in a moment.\nالذكاء الاصطناعي تأخر بالرد — حاول مرة ثانية بعد شوي.";
+    }
+    return "⚠ Connection failed — check your internet and try again.\nتعذر الاتصال — تأكد من الإنترنت وحاول مرة ثانية.";
   }
 
   function handleSend(userText, viaVoice) {
@@ -249,10 +263,10 @@
       if (typeof window.AIOR_ON_REPLY === "function") {
         try { window.AIOR_ON_REPLY(reply, viaVoice === true); } catch (err) {}
       }
-    }).catch(function () {
+    }).catch(function (err) {
       bubble.classList.remove("loading");
       bubble.classList.add("error");
-      bubble.textContent = "⚠ Connection failed — check your internet and try again.\nتعذر الاتصال — تأكد من الإنترنت وحاول مرة ثانية.";
+      bubble.textContent = friendlyError(err);
     }).finally(function () {
       setLoading(false);
       input.focus();
