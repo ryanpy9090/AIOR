@@ -185,8 +185,8 @@
 
     if (!isAdmin) {
       var now = Date.now();
-      var COOLDOWN_MS = 15000;          // min 15s between messages
-      var DAY_LIMIT = 250;              // max 250 replies per day
+      var COOLDOWN_MS = 45000;          // min 45s between messages (free tier)
+      var DAY_LIMIT = 45;               // max 45 replies per day (free tier)
       // tamper-evident counter: mirrored across localStorage + sessionStorage +
       // cookie with a checksum; the HIGHEST count wins, so clearing/editing one
       // (or even all) copies forces a conservative reset, never a fresh start
@@ -225,7 +225,7 @@
         return;
       }
       if ((st.count || 0) >= DAY_LIMIT) {
-        addBubble("ai", "🚫 Daily limit reached (250 messages). Come back tomorrow!\nوصلت الحد اليومي (250 رسالة). ارجع بكرة!");
+        addBubble("ai", "🚫 Free limit reached (45 messages today). Sign in with Google for more!\nوصلت حد المجاني (45 رسالة اليوم). سجّل دخول بجوجل للمزيد!");
         return;
       }
       st.last = now;
@@ -275,10 +275,11 @@
       var s = JSON.parse(localStorage.getItem("aior_rate_v2") || "null");
       if (s && s.d === today && String(s.c * 7919 + today.length * 131) === String(s.s)) used = s.c;
     } catch (err) {}
-    var tier = isAdmin ? "👑 Admin" : "Basic";
+    var tier = isAdmin ? "👑 Admin" : "Free";
     var lines = isAdmin
       ? ["Tier: 👑 Admin — unlimited", "Limits: none — all models open for you"]
-      : ["Tier: Basic", "Cooldown: 15s between messages", "Daily limit: 250 messages", "Used today: " + used + " / 250",
+      : ["Tier: Free", "Cooldown: 45s between messages", "Daily limit: 45 messages", "Used today: " + used + " / 45",
+         "Want more? Sign in with Google ↑",
          "Models: all 4 pickers available (style presets)"];
     addBubble("ai", "📊 Your account\nحسابك\n\n• Tier: " + tier + (email ? "\n• Account: " + email : "\n• Not signed in — Sign in with Google for higher tiers")
       + "\n\n" + lines.join("\n"));

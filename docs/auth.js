@@ -8,12 +8,16 @@ import {
   signInWithRedirect,
   getRedirectResult,
   onAuthStateChanged,
-  signOut
+  signOut,
+  browserSessionPersistence
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { firebaseConfig } from "./firebase-config.js";
 
 var app = initializeApp(firebaseConfig);
 var auth = getAuth(app);
+// session-only persistence: closing the tab/browser signs out — the account
+// never stays signed in across devices, other tabs, or after a restart
+auth.setPersistence(browserSessionPersistence);
 var provider = new GoogleAuthProvider();
 
 var authBtn = document.getElementById("authBtn");
@@ -39,9 +43,9 @@ setInterval(function () { publishIdentity(auth.currentUser); }, 10 * 60 * 1000);
 function setBtnSignedIn(user) {
   var ADMIN_EMAIL = "ryan.anabtawi.pc@gmail.com";
   var isAdmin = user.email && user.email.toLowerCase() === ADMIN_EMAIL;
-  var tier = isAdmin ? "👑 Admin" : "Basic";
+  var tier = isAdmin ? "👑 Admin" : "Signed in";
   authBtn.textContent = "👤 " + user.displayName.split(" ")[0] + " · " + tier + " · Sign out";
-  authBtn.title = "Signed in as " + user.email + " (tier: " + tier + ") — click to sign out";
+  authBtn.title = "Signed in as " + user.email + " (tier: " + tier + ") — session stays on THIS device only";
   authBtn.classList.add("signed-in");
   if (isAdmin) authBtn.classList.add("admin");
 }
