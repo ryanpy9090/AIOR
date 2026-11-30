@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="app-version" content="37">
+<meta name="app-version" content="38">
 <title>AIOR</title>
 <meta name="description" content="AIOR — cloud AI chat. Free, no key.">
 <link rel="stylesheet" href="style.css?v=18">
@@ -45,13 +45,6 @@
     <input id="input" type="text" dir="auto"
       placeholder="Type a message… اكتب رسالتك"
       aria-label="Message — الرسالة" maxlength="4000">
-    <button id="fileBtn" type="button" class="file-btn" title="Attach file — إرفاق ملف" aria-label="Attach file — إرفاق ملف">
-      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-        <path d="M16.5 6v11.5a4 4 0 0 1-8 0V5a2.5 2.5 0 0 1 5 0v10.5a1 1 0 0 1-2 0V6H10v9.5a2.5 2.5 0 0 0 5 0V5a4 4 0 0 0-8 0v12.5a5.5 5.5 0 0 0 11 0V6z" fill="currentColor"/>
-      </svg>
-    </button>
-    <input id="fileInput" type="file" multiple hidden
-      accept=".txt,.md,.js,.py,.html,.css,.json,.csv,.xml,.pdf,.docx,.xlsx,.pptx,.png,.jpg,.jpeg,.gif,.webp,.bmp">
     <button id="sendBtn" type="submit" aria-label="Send — إرسال">
       <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
         <path d="M3 20.5 21.5 12 3 3.5 3 10l12 2-12 2z" fill="currentColor"/>
@@ -59,8 +52,7 @@
     </button>
   </form>
 </main>
-<script src="vision.js?v=30"></script>
-<script src="app.js?v=31"></script>
-<script type="module" src="auth.js?v=25"></script>
+<script src="app.js?v=32"></script>
+<script type="module" src="auth.js?v=26"></script>
 </body>
 </html>

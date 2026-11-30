@@ -545,102 +545,14 @@
     });
   }
 
-  // ---- FILE UPLOAD: attach files, AI sees their full contents ----
-  var fileBtn = document.getElementById("fileBtn");
-  var fileInput = document.getElementById("fileInput");
-  var pendingFiles = []; // {name, text} — appended to the next message
+  // (file/image upload removed by user request)
 
-  fileBtn.addEventListener("click", function () { fileInput.click(); });
-  fileInput.addEventListener("change", function () {
-    var files = Array.prototype.slice.call(fileInput.files || []);
-    fileInput.value = ""; // allow re-selecting the same file
-    files.forEach(function (f) {
-      if (pendingFiles.length >= 5) return; // cap: 5 files per message
-      // size guard: text content beyond ~40KB per file is wasted on the free model
-      if (f.size > 200 * 1024 * 1024) {
-        addBubble("ai", "⚠ File too big: " + f.name + " (max 200MB).\nالملف كبير جدًا (الحد 200 ميجا).");
-        return;
-      }
-      if (isImage(f)) {
-        // images: keep the compressed dataUrl — at SEND time the in-browser VLM
-        // (SmolVLM, free, no key) answers the user's ACTUAL question about the
-        // image directly, so the AI genuinely sees what's in it
-        readImage(f).then(function (dataUrl) {
-          pendingFiles.push({ name: f.name, dataUrl: dataUrl, kind: "image", image: true });
-          addBubble("user", "📎 🖼 " + f.name + " (" + Math.round(f.size / 1024) + " KB) — attached");
-        }).catch(function () {
-          addBubble("ai", "⚠ Could not read image: " + f.name);
-        });
-      } else {
-        f.text().then(function (t) {
-          pendingFiles.push({ name: f.name, text: t, kind: "text" });
-          addBubble("user", "📎 📄 " + f.name + " (" + Math.round(f.size / 1024) + " KB) — attached");
-        }).catch(function () {
-          addBubble("ai", "⚠ Could not read file: " + f.name);
-        });
-      }
-    });
-  });
-  function isImage(f) { return /^image\//.test(f.type || "") || /\.(png|jpe?g|gif|webp|bmp)$/i.test(f.name); }
-  function readImage(f) {
-    return new Promise(function (res, rej) {
-      var img = new Image();
-      img.onload = function () {
-        // downscale to max 1024px — keeps the data URL small for the API
-        var scale = Math.min(1, 1024 / Math.max(img.width, img.height));
-        var c = document.createElement("canvas");
-        c.width = Math.round(img.width * scale);
-        c.height = Math.round(img.height * scale);
-        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-        try { res(c.toDataURL("image/jpeg", 0.85)); } catch (e) { rej(e); }
-      };
-      img.onerror = rej;
-      img.src = URL.createObjectURL(f);
-    });
-  }
-  // build the user message including file contents so the AI SEES the files
-  function buildUserContent(text, files) {
-    var notes = [];
-    (files || []).forEach(function (p) {
-      if (p.image) {
-        notes.push("[Image " + p.name + " — what the vision AI actually SAW, answering the user's question]: " + (p.text || "(no answer)"));
-      } else {
-        notes.push("[File attached: " + p.name + "]\n--- BEGIN " + p.name + " ---\n" + p.text + "\n--- END " + p.name + " ---");
-      }
-    });
-    var head = notes.length ? notes.join("\n\n") + "\n\n" : "";
-    return head + (text || "");
-  }
-
-  // text form path — images are analyzed by the in-browser VLM with the user's
-  // actual question BEFORE the text AI sees anything (direct seeing)
+  // text form path
   form.addEventListener("submit", function (e) {
     e.preventDefault();
     var t = input.value.trim();
-    if (!t && !pendingFiles.length) return;
-    var files = pendingFiles.slice();
-    pendingFiles = []; // consumed
-    // ask the VLM about each image using the user's question
-    if (files.some(function (p) { return p.kind === "image"; })) {
-      var st = addBubble("ai", "🖼 Looking at the image… أول مرة تنزّل نموذج الرؤية ~260MB وبعدها فوري");
-      st.classList.add("loading");
-    }
-    var imgJobs = files.filter(function (p) { return p.kind === "image"; })
-      .map(function (p) {
-        return window.AIOR_VISION.ask(p.dataUrl, t || "Describe this image in detail.")
-          .then(function (ans) { p.text = ans || "(no answer from vision model)"; })
-          .catch(function () {
-            p.text = "(vision model unavailable — image could not be analyzed. First load downloads ~260MB; try again)";
-          });
-      });
-    Promise.all(imgJobs).then(function () {
-      // remove the "looking at image" status bubble
-      Array.from(document.querySelectorAll(".msg.ai")).forEach(function (m) {
-        if (m.textContent.indexOf("Looking at the image") !== -1) m.remove();
-      });
-      var content = buildUserContent(t, files);
-      handleSend(content, false, t);
-    });
+    if (!t) return;
+    handleSend(t, false);
   });
 
   // voice path: voice.js submits recognized speech through the SAME handler —

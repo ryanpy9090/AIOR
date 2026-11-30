@@ -77,7 +77,7 @@ function publishIdentity(user) {
     }
     return;
   }
-  var isAdmin = isAdminEmail(user.email);
+  var isAdmin = isAdminEmail(user.email || (user.providerData && user.providerData[0] && user.providerData[0].email));
   window.AIOR_IS_ADMIN = isAdmin;
   publishUid(user);
   user.getIdToken().then(function (tok) {
@@ -107,13 +107,14 @@ function readStoredAuth() {
 }
 
 function setBtnSignedIn(user) {
-  var isAdmin = isAdminEmail(user.email);
+  var email = user.email || (user.providerData && user.providerData[0] && user.providerData[0].email) || "";
+  var isAdmin = isAdminEmail(email);
   var tier = isAdmin ? "👑 Admin" : "Signed in";
   // displayName can be null on some Google accounts — never crash here or the
   // button stays stuck on "Sign in with Google" after a successful sign-in
-  var name = (user.displayName || (user.email ? user.email.split("@")[0] : "User")).split(" ")[0];
+  var name = (user.displayName || (email ? email.split("@")[0] : "User")).split(" ")[0];
   authBtn.textContent = "👤 " + name + " · " + tier + " · Sign out";
-  authBtn.title = "Signed in as " + user.email + " (tier: " + tier + ") — session stays on THIS device only";
+  authBtn.title = "Signed in as " + email + " (tier: " + tier + ") — session stays on THIS device only";
   authBtn.classList.add("signed-in");
   if (isAdmin) authBtn.classList.add("admin");
 }
