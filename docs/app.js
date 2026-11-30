@@ -108,7 +108,7 @@
   // storage blocked on the authDomain helper), restore the admin flag from the
   // stored Google-signed ID token. Forging localStorage does NOT work — the
   // token must be a real Google-signed JWT with matching email + expiry + audience.
-  var ADMIN_EMAILS = ["ryan.anabtawi.pc@gmail.com", "hendanwar85@gmail.com", "alshehabiamal@gmail.com", "anwar.anabtawi@gmail.com"];
+  var ADMIN_EMAILS = ["ryan.anabtawi.pc@gmail.com", "hendanwar85@gmail.com", "alshehabi.amal@gmail.com", "anwar.anabtawi@gmail.com"];
   (function restoreAdminFromToken() {
     try {
       var raw = sessionStorage.getItem("aior_auth") || localStorage.getItem("aior_auth");

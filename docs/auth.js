@@ -29,7 +29,7 @@ var authBtn = document.getElementById("authBtn");
 var ADMIN_EMAILS = [
   "ryan.anabtawi.pc@gmail.com",
   "hendanwar85@gmail.com",
-  "alshehabiamal@gmail.com",
+  "alshehabi.amal@gmail.com",
   "anwar.anabtawi@gmail.com"
 ];
 function isAdminEmail(email) {
