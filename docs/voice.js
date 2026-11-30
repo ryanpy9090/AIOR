@@ -57,12 +57,14 @@
     return null;
   }
 
-  function pickVoice(preset) {
+  function pickVoice(preset, wantArabic) {
     var vs = listVoices();
     if (!vs.length) return null;
     var arabic = vs.filter(function (v) { return /^ar/i.test(v.lang || ""); });
     var en = vs.filter(function (v) { return /^en/i.test(v.lang || ""); });
-    var pool = arabic.length ? arabic.concat(en) : vs;
+    // prefer Arabic voices when the reply is Arabic (Xiaomi: often none exist —
+    // caller falls back to cloud TTS in that case)
+    var pool = (wantArabic && arabic.length) ? arabic : (arabic.length ? arabic.concat(en) : vs);
     if (preset.match) {
       var wanted = preset.match.female ? "female" : "male";
       var hits = pool.filter(function (v) { return voiceGender(v) === wanted; });
@@ -93,6 +95,8 @@
 
   // ---------- TTS ----------
   var speaking = false;
+  function isArabicText(text) { return /[؟\u0600-\u06FF]/.test(String(text)); }
+
   function stripForSpeech(text) {
     return String(text)
       .replace(/```[\s\S]*?```/g, " … code block on screen … ")
@@ -102,27 +106,96 @@
       .slice(0, 600);
   }
 
+  // FREE cloud-TTS fallback: many Android/Xiaomi/MIUI browsers ship NO working
+  // speechSynthesis voices (especially Arabic) — nothing is heard. Pollinations'
+  // free openai-audio endpoint returns spoken audio with no key and no cost.
+  var cloudTtsBusy = false;
+  function cloudSpeak(text) {
+    if (cloudTtsBusy) return;
+    cloudTtsBusy = true;
+    var spoken = encodeURIComponent(stripForSpeech(text).substring(0, 400));
+    var url = "https://text.pollinations.ai/" + spoken + "?model=openai-audio&voice=nova";
+    fetch(url, { cache: "no-store" })
+      .then(function (r) {
+        if (!r.ok) throw new Error("tts " + r.status);
+        return r.blob();
+      })
+      .then(function (blob) {
+        var a = new Audio(URL.createObjectURL(blob));
+        speaking = true;
+        orbState("speaking");
+        a.onended = a.onerror = function () {
+          speaking = false; cloudTtsBusy = false;
+          orbState(voiceActive && wantListening ? "listening" : null);
+          URL.revokeObjectURL(a.src);
+          if (continuous && voiceActive) startListening(true);
+        };
+        a.play().catch(function () { speaking = false; cloudTtsBusy = false; });
+      })
+      .catch(function () { cloudTtsBusy = false; });
+  }
+
   function speak(text) {
-    if (!hasTTS || !text) return;
-    try { window.speechSynthesis.cancel(); } catch (e) {}
+    if (!text) return;
+    var arabic = isArabicText(text);
     var preset = PRESETS.filter(function (p) { return p.id === voiceSel.value; })[0] || PRESETS[0];
-    var u = new SpeechSynthesisUtterance(stripForSpeech(text));
-    var v = pickVoice(preset);
-    if (v) u.voice = v;
-    u.rate = preset.rate; u.pitch = preset.pitch; u.volume = preset.vol;
-    u.lang = v ? v.lang : (/[؟\u0600-\u06FF]/.test(text) ? "ar-SA" : "en-US");
-    speaking = true;
-    u.onend = u.onerror = function () {
-      speaking = false;
-      if (continuous && voiceActive) startListening(true); // continuous: reopen mic
-    };
-    try { window.speechSynthesis.speak(u); } catch (e) { speaking = false; }
+
+    // local TTS only when the browser actually has a usable voice for the language
+    var usableVoice = null;
+    if (hasTTS) {
+      var v = pickVoice(preset, arabic);
+      if (v && (/^ar/i.test(v.lang || "") || !arabic)) usableVoice = v;
+    }
+
+    if (hasTTS && usableVoice) {
+      try { window.speechSynthesis.cancel(); } catch (e) {}
+      var u = new SpeechSynthesisUtterance(stripForSpeech(text));
+      u.voice = usableVoice;
+      u.rate = preset.rate; u.pitch = preset.pitch; u.volume = preset.vol;
+      u.lang = usableVoice.lang;
+      speaking = true;
+      orbState("speaking");
+      u.onend = u.onerror = function () {
+        speaking = false;
+        orbState(voiceActive && wantListening ? "listening" : null);
+        if (continuous && voiceActive) startListening(true);
+      };
+      try { window.speechSynthesis.speak(u); } catch (e) { speaking = false; cloudSpeak(text); }
+    } else {
+      // no usable local voice (Xiaomi Arabic!) → free cloud TTS so he HEARS it
+      cloudSpeak(text);
+    }
   }
 
   window.AIOR_ON_REPLY = function (replyText, viaVoice) {
     if (voiceActive && replyText) speak(replyText);
     else if (viaVoice && replyText) speak(replyText);
   };
+
+  // ---------- Gemini-style animated voice orb ----------
+  var orb = null;
+  function getOrb() {
+    if (orb) return orb;
+    var chat = document.getElementById("chat");
+    if (!chat) return null;
+    orb = document.createElement("div");
+    orb.className = "voice-orb";
+    orb.innerHTML = '<div class="ring"></div><div class="blob"></div>';
+    chat.appendChild(orb);
+    return orb;
+  }
+  function orbState(state) {
+    var o = getOrb();
+    if (!o) return;
+    o.classList.remove("listening", "speaking");
+    if (state) {
+      o.classList.add("show");
+      if (state !== "idle") o.classList.add(state);
+      o.scrollIntoView({ block: "nearest" });
+    } else {
+      o.classList.remove("show");
+    }
+  }
 
   // ---------- STT state ----------
   var voiceActive = false;
@@ -272,6 +345,8 @@
       return navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true } });
     }).then(function (stream) {
       if (!stream) return;
+      // remember the device language once — Arabic phones get an Arabic STT hint
+      try { whisper.devAr = whisper.devAr !== undefined ? whisper.devAr : /^ar/i.test(navigator.language || ""); } catch (e) { whisper.devAr = false; }
       var ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
       var src = ctx.createMediaStreamSource(stream);
       var proc = ctx.createScriptProcessor(4096, 1, 1);
@@ -347,6 +422,7 @@
   // ---------- unified mic control ----------
   function startListening(silent) {
     wantListening = true;
+    orbState("listening");
     if (engine === "sr") {
       if (!recog) recog = buildRecognizer();
       try { recog.start(); setMicState("listening"); } catch (e) { /* already started */ }
@@ -358,6 +434,7 @@
 
   function stopListening() {
     wantListening = false;
+    orbState(null);
     if (engine === "sr") { try { recog && recog.stop(); } catch (e) {} }
     else if (whisper.timer) stopWhisperAndTranscribe();
     setMicState("off");
