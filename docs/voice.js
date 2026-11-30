@@ -225,7 +225,10 @@
   var voiceActive = false;
   var continuous = false;
   var wantListening = false;
-  var engine = SR ? "sr" : "whisper"; // whisper = works from ANY network
+  // engine: WHISPER ONLY — Google's webkitSpeechRecognition beeps on every
+  // restart in continuous mode (user complaint) and fails on blocked networks.
+  // Whisper runs in-browser: silent, free, Arabic auto-detect, any device.
+  var engine = "whisper";
   var recog = null;
 
   function setMicState(state) {
