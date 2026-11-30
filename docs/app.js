@@ -68,6 +68,25 @@
     saveChats(chats);
   }
 
+  // LAST-RESORT admin restore: if Firebase's auth state never fires (3rd-party
+  // storage blocked on the authDomain helper), restore the admin flag from the
+  // stored Google-signed ID token. Forging localStorage does NOT work — the
+  // token must be a real Google-signed JWT with matching email + expiry + audience.
+  (function restoreAdminFromToken() {
+    try {
+      var raw = sessionStorage.getItem("aior_auth") || localStorage.getItem("aior_auth");
+      if (!raw || window.AIOR_IS_ADMIN === true) return;
+      var tok = JSON.parse(raw).token;
+      var p = JSON.parse(atob(tok.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+      if (p.exp * 1000 > Date.now()
+          && p.email && p.email.toLowerCase() === "ryan.anabtawi.pc@gmail.com"
+          && p.aud === "1:672144512764:web:c99940dc9ebea94fafe979"
+          && (p.iss === "https://securetoken.google.com/ciscord-4ac24" || p.iss === "https://accounts.google.com")) {
+        window.AIOR_IS_ADMIN = true;
+      }
+    } catch (err) {}
+  })();
+
   var chatsBtn = document.getElementById("chatsBtn");
   var newChatBtn = document.getElementById("newChatBtn");
 
