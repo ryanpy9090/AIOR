@@ -545,10 +545,15 @@
         return;
       }
       if (isImage(f)) {
-        // images: compress + convert to a data URL for a vision-capable model
+        // images: compress → caption IN-BROWSER (free vision model) → caption text
+        // is sent to the AI so it "sees" the image (Pollinations text API has no
+        // vision; the caption comes from a real vision model running locally)
         readImage(f).then(function (dataUrl) {
-          pendingFiles.push({ name: f.name, image: dataUrl, kind: "image" });
-          addBubble("user", "📎 🖼 " + f.name + " (" + Math.round(f.size / 1024) + " KB) — attached");
+          addBubble("user", "📎 🖼 " + f.name + " — reading image… جاري قراءة الصورة");
+          return window.AIOR_VISION_DESCRIBE(dataUrl).then(function (cap) {
+            pendingFiles.push({ name: f.name, text: cap || "(no caption)", kind: "text", image: true });
+            addBubble("user", "📎 🖼 " + f.name + " — " + (cap || "image attached"));
+          });
         }).catch(function () {
           addBubble("ai", "⚠ Could not read image: " + f.name);
         });
@@ -581,20 +586,15 @@
   }
   // build the user message including file contents so the AI SEES the files
   function buildUserContent(text) {
-    var parts = [];
-    var note = [];
+    var notes = [];
     pendingFiles.forEach(function (p) {
-      if (p.kind === "image") {
-        parts.push({ type: "image_url", image_url: { url: p.image } });
-        note.push("[Image attached: " + p.name + "]");
+      if (p.image) {
+        notes.push("[Image " + p.name + " — described by a vision model]: " + p.text);
       } else {
-        note.push("[File attached: " + p.name + "]\n--- BEGIN " + p.name + " ---\n" + p.text + "\n--- END " + p.name + " ---");
+        notes.push("[File attached: " + p.name + "]\n--- BEGIN " + p.name + " ---\n" + p.text + "\n--- END " + p.name + " ---");
       }
     });
-    var head = note.length ? note.join("\n\n") + "\n\n" : "";
-    if (parts.length) {
-      return [{ type: "text", text: head + (text || "Describe what you see in these image(s). صف اللي تشوفه.") }].concat(parts);
-    }
+    var head = notes.length ? notes.join("\n\n") + "\n\n" : "";
     return head + (text || "");
   }
 
