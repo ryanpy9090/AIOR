@@ -140,8 +140,12 @@ function tryPopup() {
   }).catch(function (err) {
     var code = err && err.code ? err.code : "unknown";
     if (code === "auth/popup-blocked" || code === "auth/operation-not-supported-in-this-environment") {
-      // popup impossible (mobile/embedded) → redirect remains the only option
-      doRedirect();
+      // tell the user FIRST (popup is the flow that actually works — if Chrome
+      // blocked it, allow popups for this site; the redirect fallback often fails
+      // on desktop because of 3rd-party cookie blocking)
+      showAuthError("auth/popup-blocked",
+        "المتصفح حجب نافذة تسجيل الدخول — اسمح بالنوافذ المنبثقة لهذا الموقع (أيقونة صغيرة يمين شريط العنوان) واضغط الزر مرة ثانية.\nYour browser blocked the sign-in popup — allow popups for this site (small icon at the right of the address bar) and click the button again.");
+      doRedirect(); // still try redirect as a second chance
       return;
     }
     if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
