@@ -441,11 +441,13 @@
     // auth.js sets window.AIOR_IS_ADMIN from the REAL Firebase session (verified
     // Google token) — a forged localStorage email does nothing.
     var isAdmin = window.AIOR_IS_ADMIN === true;
+    // signed-in members (non-admin): 200/day, 10s cooldown — better than anonymous Free
+    var signedIn = !!window.AIOR_UID;
+    var COOLDOWN_MS = isAdmin ? 0 : (signedIn ? 10000 : 45000);
+    var DAY_LIMIT = isAdmin ? Infinity : (signedIn ? 200 : 45);
 
     if (!isAdmin) {
       var now = Date.now();
-      var COOLDOWN_MS = 45000;          // min 45s between messages (free tier)
-      var DAY_LIMIT = 45;               // max 45 replies per day (free tier)
       // tamper-evident counter: mirrored across localStorage + sessionStorage +
       // cookie with a checksum; the HIGHEST count wins, so clearing/editing one
       // (or even all) copies forces a conservative reset, never a fresh start
@@ -484,7 +486,7 @@
         return;
       }
       if ((st.count || 0) >= DAY_LIMIT) {
-        addBubble("ai", "🚫 Free limit reached (45 messages today). Sign in with Google for more!\nوصلت حد المجاني (45 رسالة اليوم). سجّل دخول بجوجل للمزيد!");
+        addBubble("ai", "🚫 Daily limit reached (" + DAY_LIMIT + " messages today)." + (signedIn ? "" : " Sign in with Google for 200/day!\n") + "\nوصلت الحد اليومي (" + DAY_LIMIT + " رسالة)." + (signedIn ? "" : " سجّل دخول بجوجل لتحصل على 200 يوميًا!"));
         return;
       }
       st.last = now;
@@ -659,18 +661,23 @@
         email = payload.email || "";
       }
     } catch (err) {}
+    // signed-in non-admin users get a bigger quota (not just "Free"): 200/day, 10s cooldown
+    var signedIn = !!window.AIOR_UID || !!email;
     var today = new Date().toISOString().slice(0, 10);
     var used = 0;
     try {
       var s = JSON.parse(localStorage.getItem("aior_rate_v2") || "null");
       if (s && s.d === today && String(s.c * 7919 + today.length * 131) === String(s.s)) used = s.c;
     } catch (err) {}
-    var tier = isAdmin ? "👑 Admin" : "Free";
+    var tier = isAdmin ? "👑 Admin" : (signedIn ? "⭐ Member" : "Free");
+    var dayLimit = isAdmin ? 0 : (signedIn ? 200 : 45);
+    var cooldown = isAdmin ? 0 : (signedIn ? 10 : 45);
     var lines = isAdmin
       ? ["Tier: 👑 Admin — unlimited", "Limits: none — all models open for you"]
-      : ["Tier: Free", "Cooldown: 45s between messages", "Daily limit: 45 messages", "Used today: " + used + " / 45",
-         "Want more? Sign in with Google ↑",
-         "Models: all 4 pickers available (style presets)"];
+      : signedIn
+        ? ["Tier: ⭐ Member — signed in", "Cooldown: " + cooldown + "s between messages", "Daily limit: " + dayLimit + " messages", "Used today: " + used + " / " + dayLimit]
+        : ["Tier: Free", "Cooldown: 45s between messages", "Daily limit: 45 messages", "Used today: " + used + " / 45",
+           "Want more? Sign in with Google ↑"];
     addBubble("ai", "📊 Your account\nحسابك\n\n• Tier: " + tier + (email ? "\n• Account: " + email : "\n• Not signed in — Sign in with Google for higher tiers")
       + "\n\n" + lines.join("\n"));
   });
