@@ -515,46 +515,56 @@
     var bubble = addBubble("ai", "…");
     bubble.classList.add("loading");
 
-    askAI(content, bubble).then(function (reply) {
-      bubble.classList.remove("loading");
-      bubble.textContent = "";
-      bubble.appendChild(renderRich(reply)); // code blocks + inline code, XSS-safe
-      history.push({ role: "user", content: shown });
-      history.push({ role: "assistant", content: reply });
-      history = history.slice(-MEMORY_LIMIT);
-      persistCurrentChat(); // auto-save the conversation after every reply
-      // cloud sync: push the just-saved chat to the signed-in user's account
-      try {
-        var chatsNow = loadChats();
-        for (var ci = 0; ci < chatsNow.length; ci++) {
-          if (chatsNow[ci].id === currentChatId) { cloudSave(chatsNow[ci]); break; }
+    // auto-retry loop (silent — the user never sees the error unless all attempts
+    // fail): up to MAX_AUTO_RETRIES extra full retries with growing backoff
+    var MAX_AUTO_RETRIES = 3;
+    function attempt(retriesLeft) {
+      askAI(content, bubble).then(function (reply) {
+        bubble.classList.remove("loading");
+        bubble.textContent = "";
+        bubble.appendChild(renderRich(reply)); // code blocks + inline code, XSS-safe
+        history.push({ role: "user", content: shown });
+        history.push({ role: "assistant", content: reply });
+        history = history.slice(-MEMORY_LIMIT);
+        persistCurrentChat(); // auto-save the conversation after every reply
+        // cloud sync: push the just-saved chat to the signed-in user's account
+        try {
+          var chatsNow = loadChats();
+          for (var ci = 0; ci < chatsNow.length; ci++) {
+            if (chatsNow[ci].id === currentChatId) { cloudSave(chatsNow[ci]); break; }
+          }
+        } catch (err) {}
+        // voice hook: voice.js speaks the reply if voice mode is active
+        if (typeof window.AIOR_ON_REPLY === "function") {
+          try { window.AIOR_ON_REPLY(reply, viaVoice === true); } catch (err) {}
         }
-      } catch (err) {}
-      // voice hook: voice.js speaks the reply if voice mode is active
-      if (typeof window.AIOR_ON_REPLY === "function") {
-        try { window.AIOR_ON_REPLY(reply, viaVoice === true); } catch (err) {}
-      }
-    }).catch(function (err) {
-      bubble.classList.remove("loading");
-      bubble.classList.add("error");
-      bubble.textContent = friendlyError(err);
-      // clickable RETRY button: re-sends the exact same message (same content,
-      // same limits) without retyping
-      var retry = document.createElement("button");
-      retry.type = "button";
-      retry.className = "retry-btn";
-      retry.textContent = "🔄 Retry — إعادة المحاولة";
-      retry.addEventListener("click", function () {
-        retry.disabled = true;
-        retry.textContent = "…";
-        handleSend(content, viaVoice, shown);
+      }).catch(function (err) {
+        if (retriesLeft > 0) {
+          // SILENT retry: keep the loading bubble spinning, no error shown
+          var backoff = [4000, 8000, 15000][MAX_AUTO_RETRIES - retriesLeft] || 15000;
+          return delay(backoff).then(function () { return attempt(retriesLeft - 1); });
+        }
+        bubble.classList.remove("loading");
+        bubble.classList.add("error");
+        bubble.textContent = friendlyError(err);
+        // clickable RETRY button: re-sends the exact same message (same content,
+        // same limits) without retyping
+        var retry = document.createElement("button");
+        retry.type = "button";
+        retry.className = "retry-btn";
+        retry.textContent = "🔄 Retry — إعادة المحاولة";
+        retry.addEventListener("click", function () {
+          retry.disabled = true;
+          retry.textContent = "…";
+          handleSend(content, viaVoice, shown);
+        });
+        bubble.appendChild(document.createElement("br"));
+        bubble.appendChild(retry);
+        setLoading(false); // re-enable input only when we truly gave up
+        input.focus();
       });
-      bubble.appendChild(document.createElement("br"));
-      bubble.appendChild(retry);
-    }).finally(function () {
-      setLoading(false);
-      input.focus();
-    });
+    }
+    attempt(MAX_AUTO_RETRIES);
   }
 
   // (file/image upload removed by user request)
