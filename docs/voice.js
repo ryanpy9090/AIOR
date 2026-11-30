@@ -107,32 +107,56 @@
   }
 
   // FREE cloud-TTS fallback: many Android/Xiaomi/MIUI browsers ship NO working
-  // speechSynthesis voices (especially Arabic) — nothing is heard. Pollinations'
-  // free openai-audio endpoint returns spoken audio with no key and no cost.
+  // speechSynthesis voices (especially Arabic) — nothing is heard. Uses Google
+  // Translate's free TTS endpoint (no key, real Arabic voice, verified working).
+  // <audio> playback doesn't need CORS; text is chunked at 200 chars (endpoint
+  // limit) and played sequentially.
   var cloudTtsBusy = false;
+  var playing = null;
   function cloudSpeak(text) {
     if (cloudTtsBusy) return;
     cloudTtsBusy = true;
-    var spoken = encodeURIComponent(stripForSpeech(text).substring(0, 400));
-    var url = "https://text.pollinations.ai/" + spoken + "?model=openai-audio&voice=nova";
-    fetch(url, { cache: "no-store" })
-      .then(function (r) {
-        if (!r.ok) throw new Error("tts " + r.status);
-        return r.blob();
-      })
-      .then(function (blob) {
-        var a = new Audio(URL.createObjectURL(blob));
-        speaking = true;
-        orbState("speaking");
-        a.onended = a.onerror = function () {
-          speaking = false; cloudTtsBusy = false;
-          orbState(voiceActive && wantListening ? "listening" : null);
-          URL.revokeObjectURL(a.src);
-          if (continuous && voiceActive) startListening(true);
-        };
-        a.play().catch(function () { speaking = false; cloudTtsBusy = false; });
-      })
-      .catch(function () { cloudTtsBusy = false; });
+    var clean = stripForSpeech(text).replace(/\s+/g, " ").trim();
+    if (!clean) { cloudTtsBusy = false; return; }
+    // split on word boundaries into <=180-char chunks
+    var chunks = [];
+    var words = clean.split(" ");
+    var cur = "";
+    for (var i = 0; i < words.length; i++) {
+      if ((cur + " " + words[i]).length > 180 && cur) { chunks.push(cur); cur = words[i]; }
+      else cur = cur ? cur + " " + words[i] : words[i];
+    }
+    if (cur) chunks.push(cur);
+    var arabic = isArabicText(clean);
+    var lang = arabic ? "ar" : "en";
+    var idx = 0;
+    var a = new Audio();
+    playing = a;
+    speaking = true;
+    orbState("speaking");
+    a.onended = function () {
+      idx++;
+      if (idx < chunks.length) {
+        a.src = "https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=" + lang +
+                "&q=" + encodeURIComponent(chunks[idx]);
+        a.play().catch(ttsDone);
+      } else ttsDone();
+    };
+    a.onerror = ttsDone;
+    function ttsDone() {
+      speaking = false; cloudTtsBusy = false;
+      a.onended = a.onerror = null;
+      orbState(voiceActive && wantListening ? "listening" : null);
+      if (continuous && voiceActive) startListening(true);
+    }
+    a.src = "https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=" + lang +
+            "&q=" + encodeURIComponent(chunks[0]);
+    a.play().catch(function () {
+      // autoplay policy: needs a user gesture — the mic click counts, but if the
+      // reply comes late the play() may reject; retry muted-unmute trick
+      a.muted = true;
+      a.play().then(function () { a.muted = false; }).catch(ttsDone);
+    });
   }
 
   function speak(text) {
@@ -444,7 +468,7 @@
   micBtn.addEventListener("click", function () {
     voiceActive = !voiceActive;
     if (voiceActive) { srArabicTried = false; startListening(false); }
-    else { stopListening(); try { window.speechSynthesis.cancel(); } catch (e) {} }
+    else { stopListening(); try { window.speechSynthesis.cancel(); } catch (e) {} try { if (playing) { playing.pause(); playing = null; cloudTtsBusy = false; } } catch (e) {} }
   });
 
   contChk.addEventListener("change", function () {
