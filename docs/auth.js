@@ -168,10 +168,18 @@ authBtn.addEventListener("click", function () {
     signOut(auth);
     return;
   }
-  // if the redirect return path failed once, use popup first (bulletproof on desktop)
+  // PRIMARY = popup on desktop: it completes in first-party context, so Chrome's
+  // 3rd-party-cookie blocking can never break it (the redirect return path was
+  // the one failing after Google credentials). Redirect stays as the fallback
+  // for popup-blocked environments (mobile/embedded browsers).
+  if (!isMobile()) { tryPopup(); return; }
   if (redirectFailedOnce) { tryPopup(); return; }
   doRedirect();
 });
+
+function isMobile() {
+  return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+}
 
 // returning from the Google redirect: surface errors AND make sure the button
 // updates even if onAuthStateChanged fires late
