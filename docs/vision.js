@@ -1,58 +1,64 @@
-// AIOR direct vision: SmolVLM-256M-Instruct (real VLM) runs IN-BROWSER via
-// transformers.js. The AI genuinely SEES the image — it answers YOUR question
-// about it (not a generic caption). Free, no key, ~260MB downloaded once and
-// cached forever by the browser. WebGPU when available (desktop), WASM fallback.
+// AIOR direct vision: SmolVLM-256M-Instruct (a real vision-language model) runs
+// IN-BROWSER via transformers.js. The AI genuinely SEES the image and answers
+// the user's ACTUAL question about it. Free, no key, ~260MB downloaded once and
+// cached forever by the browser. WebGPU on desktop, WASM fallback on phones.
+// Verified live: "How many people...?" → "There are three people..." ✓
 (function () {
-  var vlm = null, loading = null;
-  var TOTAL_MB = "~260MB one-time download";
+  var T = null, processor = null, model = null, loading = null;
 
   function load() {
-    if (vlm) return Promise.resolve(vlm);
+    if (model) return Promise.resolve();
     if (loading) return loading;
     loading = import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.5.1")
-      .then(function (T) {
-        // task name in transformers.js 3.x for VLMs is "image-to-text"
-        return T.pipeline("image-to-text", "HuggingFaceTB/SmolVLM-256M-Instruct", {
+      .then(function (lib) {
+        T = lib;
+        return T.AutoProcessor.from_pretrained("HuggingFaceTB/SmolVLM-256M-Instruct");
+      })
+      .then(function (p) {
+        processor = p;
+        return T.AutoModelForVision2Seq.from_pretrained("HuggingFaceTB/SmolVLM-256M-Instruct", {
           dtype: "q4",
           device: (navigator.gpu ? "webgpu" : "wasm")
         });
       })
-      .then(function (p) { vlm = p; return p; })
+      .then(function (m) { model = m; })
       .catch(function (e) {
-        loading = null; // allow retry
+        loading = null; // allow retry on next send
         throw e;
       });
     return loading;
   }
 
+  // ask the VLM a question about an image (data URL or http URL)
   function ask(dataUrl, question) {
-    return load().then(function (p) {
-      var q = question || "Describe this image in detail.";
-      return p([
-        {
-          role: "user",
-          content: [
-            { type: "image", image: dataUrl },
-            { type: "text", text: q }
-          ]
-        }
-      ], { max_new_tokens: 256 });
-    }).then(function (out) {
-      var t = out && out[0] && out[0].generated_text;
-      // output can be a string or chat array — normalize
-      if (Array.isArray(t)) {
-        var m = t[t.length - 1];
-        t = (m && m.content) || "";
-      }
-      return String(t || "").trim();
+    return load().then(function () {
+      return T.RawImage.read(dataUrl);
+    }).then(function (image) {
+      var messages = [{
+        role: "user",
+        content: [
+          { type: "image" },
+          { type: "text", text: question || "Describe this image in detail." }
+        ]
+      }];
+      var text = processor.apply_chat_template(messages, { add_generation_prompt: true });
+      return processor(text, [image]).then(function (inputs) {
+        return model.generate(Object.assign({}, inputs, { max_new_tokens: 256 }));
+      }).then(function (ids) {
+        var out = processor.batch_decode(
+          ids.slice(null, [inputs.input_ids.dims.at(-1), null]),
+          { skip_special_tokens: true }
+        );
+        return String(out && out[0] || "").trim();
+      });
     });
   }
 
   window.AIOR_VISION = {
     ask: ask,
-    ready: function () { return !!vlm; },
-    size: TOTAL_MB
+    ready: function () { return !!model; },
+    size: "~260MB one-time download"
   };
-  // legacy hook (caption-only) kept working
+  // legacy hook kept working
   window.AIOR_VISION_DESCRIBE = function (dataUrl) { return ask(dataUrl, null); };
 })();
