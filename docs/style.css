@@ -217,7 +217,19 @@ body {
 @media (max-width: 600px) {
   .chat { padding: 14px 10px; }
   .composer { padding: 10px 10px; padding-bottom: max(10px, env(safe-area-inset-bottom)); }
-  .bubble { font-size: 0.9rem; }
+  /* BIGGER text + UI on phones (user request) */
+  html { font-size: 17px; }               /* rem base: everything scales up */
+  .bubble { font-size: 1.05rem; line-height: 1.55; padding: 12px 14px; }
+  .bubble code, .bubble pre { font-size: 0.95rem; }
+  #input { font-size: 16px; min-height: 46px; }
+  .composer button { width: 44px; height: 44px; }
+  .file-btn { width: 44px; height: 44px; }
+  .file-btn svg, .composer button svg { width: 24px; height: 24px; }
+  .welcome-title { font-size: 1.6rem; }
+  .welcome-ar { font-size: 1.05rem; }
+  .titles h1 { font-size: 1.25rem; }
+  .controls button, .controls select { font-size: 14px; padding: 7px 10px; }
+  .retry-btn { font-size: 15px; padding: 8px 18px; }
 }
 
 /* ---------- model picker ---------- */
