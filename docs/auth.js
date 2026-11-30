@@ -212,7 +212,11 @@ function tryPopup() {
 
 // ---------- FLOW 1: redirect (primary) ----------
 function doRedirect() {
+  // remember WE initiated a redirect — MIUI/Xiaomi browsers return to a bare URL
+  // with no recognizable markers, so cameFromRedirect() alone can miss it
+  try { sessionStorage.setItem("aior_went_redirect", "1"); } catch (e) {}
   authBtn.textContent = "Opening Google…";
+  startAuthPoll(); // poll from second 1 — catches the session however it lands
   signInWithRedirect(auth, provider).catch(function (err) {
     setBtnSignedOut();
     showAuthError(err && err.code ? err.code : "unknown");
@@ -249,7 +253,8 @@ getRedirectResult(auth).then(function (result) {
     try { sessionStorage.removeItem("aior_redirect_failed"); } catch (e) {}
   } else if (wasRedirect) {
     // NULL result on a redirect-marked URL: the return-path handshake failed
-    // (3rd-party storage blocked). Recover:
+    // (3rd-party storage blocked — Xiaomi/Android Chrome does this too).
+    // Recover:
     redirectFailedOnce = true;
     try { sessionStorage.setItem("aior_redirect_failed", "1"); } catch (e) {}
     // if a mirrored token exists and is unexpired, the sign-in actually
@@ -258,10 +263,12 @@ getRedirectResult(auth).then(function (result) {
     if (st && st.valid) {
       setBtnSignedIn({ email: st.payload.email, displayName: st.payload.name || null });
       window.AIOR_IS_ADMIN = isAdminEmail(st.payload.email);
+      publishUid({ uid: null, email: st.payload.email });
     } else {
-      // no token → the handshake truly failed → tell the user popup finishes it
-      showAuthError("auth/redirect-return-null",
-        "Google رجعك للموقع بس ما خلصت الجلسة — اضغط زر الدخول مرة ثانية وراح تفتح نافذة منبثقة تكمل الدخول فورًا.\nThe redirect dropped the session — click the sign-in button again and a popup will finish it instantly.");
+      // no token → the handshake truly failed → poll for a late-landing session
+      // every 1s (the redirect return can complete storage seconds later), and
+      // one reload at 20s to re-read persistence — exactly like the popup flow
+      startAuthPoll();
     }
   }
   cleanReturnUrl(); // AFTER processing — markers must not be stripped early
@@ -272,8 +279,10 @@ getRedirectResult(auth).then(function (result) {
   showAuthError(err && err.code ? err.code : "unknown", "اضغط زر الدخول مرة ثانية — بنجرب نافذة منبثقة.");
 });
 
-// did we just return from accounts.google.com? (redirect result markers)
+// did we just return from accounts.google.com? (redirect result markers OR our
+// own flag — MIUI/Xiaomi returns to a bare URL with no markers at all)
 function cameFromRedirect() {
+  try { if (sessionStorage.getItem("aior_went_redirect") === "1") return true; } catch (e) {}
   var h = location.hash || "", q = location.search || "";
   return /apiKey=|authuser|oauth_agent|firebaseapp|state=/.test(h + q);
 }
@@ -285,6 +294,9 @@ function cleanReturnUrl() {
     if (cameFromRedirect()) {
       var q = location.search.replace(/([?&])(apiKey|authuser|oauth_agent|state)=[^&]*/g, "").replace(/^\?&/, "?").replace(/[?&]$/, "");
       history.replaceState(null, "", location.pathname + q + location.hash);
+      // the return is processed — clear the went-redirect flag (next bare visit
+      // is a normal visit, not a redirect return)
+      sessionStorage.removeItem("aior_went_redirect");
     }
   } catch (e) {}
 }
