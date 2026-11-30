@@ -558,15 +558,12 @@
         return;
       }
       if (isImage(f)) {
-        // images: compress → caption IN-BROWSER (free vision model) → caption text
-        // is sent to the AI so it "sees" the image (Pollinations text API has no
-        // vision; the caption comes from a real vision model running locally)
+        // images: keep the compressed dataUrl — at SEND time the in-browser VLM
+        // (SmolVLM, free, no key) answers the user's ACTUAL question about the
+        // image directly, so the AI genuinely sees what's in it
         readImage(f).then(function (dataUrl) {
-          addBubble("user", "📎 🖼 " + f.name + " — reading image… جاري قراءة الصورة");
-          return window.AIOR_VISION_DESCRIBE(dataUrl).then(function (cap) {
-            pendingFiles.push({ name: f.name, text: cap || "(no caption)", kind: "text", image: true });
-            addBubble("user", "📎 🖼 " + f.name + " — " + (cap || "image attached"));
-          });
+          pendingFiles.push({ name: f.name, dataUrl: dataUrl, kind: "image", image: true });
+          addBubble("user", "📎 🖼 " + f.name + " (" + Math.round(f.size / 1024) + " KB) — attached");
         }).catch(function () {
           addBubble("ai", "⚠ Could not read image: " + f.name);
         });
@@ -598,11 +595,11 @@
     });
   }
   // build the user message including file contents so the AI SEES the files
-  function buildUserContent(text) {
+  function buildUserContent(text, files) {
     var notes = [];
-    pendingFiles.forEach(function (p) {
+    (files || []).forEach(function (p) {
       if (p.image) {
-        notes.push("[Image " + p.name + " — described by a vision model]: " + p.text);
+        notes.push("[Image " + p.name + " — what the vision AI actually SAW, answering the user's question]: " + (p.text || "(no answer)"));
       } else {
         notes.push("[File attached: " + p.name + "]\n--- BEGIN " + p.name + " ---\n" + p.text + "\n--- END " + p.name + " ---");
       }
@@ -611,14 +608,35 @@
     return head + (text || "");
   }
 
-  // text form path
+  // text form path — images are analyzed by the in-browser VLM with the user's
+  // actual question BEFORE the text AI sees anything (direct seeing)
   form.addEventListener("submit", function (e) {
     e.preventDefault();
     var t = input.value.trim();
     if (!t && !pendingFiles.length) return;
-    var content = buildUserContent(t);
+    var files = pendingFiles.slice();
     pendingFiles = []; // consumed
-    handleSend(content, false, t);
+    // ask the VLM about each image using the user's question
+    if (files.some(function (p) { return p.kind === "image"; })) {
+      var st = addBubble("ai", "🖼 Looking at the image… أول مرة تنزّل نموذج الرؤية ~260MB وبعدها فوري");
+      st.classList.add("loading");
+    }
+    var imgJobs = files.filter(function (p) { return p.kind === "image"; })
+      .map(function (p) {
+        return window.AIOR_VISION.ask(p.dataUrl, t || "Describe this image in detail.")
+          .then(function (ans) { p.text = ans || "(no answer from vision model)"; })
+          .catch(function () {
+            p.text = "(vision model unavailable — image could not be analyzed. First load downloads ~260MB; try again)";
+          });
+      });
+    Promise.all(imgJobs).then(function () {
+      // remove the "looking at image" status bubble
+      Array.from(document.querySelectorAll(".msg.ai")).forEach(function (m) {
+        if (m.textContent.indexOf("Looking at the image") !== -1) m.remove();
+      });
+      var content = buildUserContent(t, files);
+      handleSend(content, false, t);
+    });
   });
 
   // voice path: voice.js submits recognized speech through the SAME handler —
