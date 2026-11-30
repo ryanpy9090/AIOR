@@ -333,3 +333,16 @@ body {
 @keyframes orbPulse { 0%,100% { transform: scale(.92); } 50% { transform: scale(1.12); } }
 @keyframes orbWave  { 0%,100% { transform: scale(1.05) skewX(0deg); } 33% { transform: scale(1.15) skewX(3deg); } 66% { transform: scale(.95) skewX(-3deg); } }
 @keyframes ringSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+/* file upload button — same look as the old mic button */
+.file-btn {
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted-foreground);
+  border-radius: 999px;
+  width: 38px; height: 38px;
+  display: inline-flex; align-items: center; justify-content: center;
+  cursor: pointer;
+  transition: border-color .15s, color .15s;
+}
+.file-btn:hover { border-color: var(--accent); color: var(--accent); }

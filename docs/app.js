@@ -379,9 +379,14 @@
   }
 
   // try POST with 2 attempts, then GET with 2 attempts; each attempt 45s timeout
-  function askAI(userText, bubble) {
-    var messages = buildMessages().concat([{ role: "user", content: userText }]);
-    var prompt = messages.map(function (m) { return m.content; }).join("\n\n");
+  function askAI(userContent, bubble) {
+    var messages = buildMessages().concat([{ role: "user", content: userContent }]);
+    var prompt = messages.map(function (m) {
+      if (typeof m.content === "string") return m.content;
+      // multipart (images+text): join the text parts for the GET fallback
+      return (m.content || []).filter(function (p) { return typeof p === "string" || (p && p.type === "text"); })
+        .map(function (p) { return typeof p === "string" ? p : p.text; }).join("\n");
+    }).join("\n\n");
 
     function tryPost() {
       return fetchWithTimeout(API_URL, {
@@ -425,8 +430,12 @@
     return "⚠ Connection failed — check your internet and try again.\nتعذر الاتصال — تأكد من الإنترنت وحاول مرة ثانية.";
   }
 
-  function handleSend(userText, viaVoice) {
-    if (!userText) return;
+  function handleSend(userText, viaVoice, displayText) {
+    var content = userText; // may be a string OR a multipart array (images+text)
+    var shown = displayText || (typeof userText === "string"
+      ? userText
+      : (userText && userText[0] && userText[0].text ? userText[0].text : ""));
+    if (!shown && !userText) return;
 
     // ---- rate limits: everyone gets a fair share; admin (signed-in owner) unlimited ----
     // auth.js sets window.AIOR_IS_ADMIN from the REAL Firebase session (verified
@@ -484,17 +493,17 @@
     }
 
     input.value = "";
-    addBubble("user", userText);
+    addBubble("user", shown);
 
     setLoading(true);
     var bubble = addBubble("ai", "…");
     bubble.classList.add("loading");
 
-    askAI(userText, bubble).then(function (reply) {
+    askAI(content, bubble).then(function (reply) {
       bubble.classList.remove("loading");
       bubble.textContent = "";
       bubble.appendChild(renderRich(reply)); // code blocks + inline code, XSS-safe
-      history.push({ role: "user", content: userText });
+      history.push({ role: "user", content: shown });
       history.push({ role: "assistant", content: reply });
       history = history.slice(-MEMORY_LIMIT);
       persistCurrentChat(); // auto-save the conversation after every reply
@@ -519,10 +528,84 @@
     });
   }
 
+  // ---- FILE UPLOAD: attach files, AI sees their full contents ----
+  var fileBtn = document.getElementById("fileBtn");
+  var fileInput = document.getElementById("fileInput");
+  var pendingFiles = []; // {name, text} — appended to the next message
+
+  fileBtn.addEventListener("click", function () { fileInput.click(); });
+  fileInput.addEventListener("change", function () {
+    var files = Array.prototype.slice.call(fileInput.files || []);
+    fileInput.value = ""; // allow re-selecting the same file
+    files.forEach(function (f) {
+      if (pendingFiles.length >= 5) return; // cap: 5 files per message
+      // size guard: text content beyond ~40KB per file is wasted on the free model
+      if (f.size > 200 * 1024 * 1024) {
+        addBubble("ai", "⚠ File too big: " + f.name + " (max 200MB).\nالملف كبير جدًا (الحد 200 ميجا).");
+        return;
+      }
+      if (isImage(f)) {
+        // images: compress + convert to a data URL for a vision-capable model
+        readImage(f).then(function (dataUrl) {
+          pendingFiles.push({ name: f.name, image: dataUrl, kind: "image" });
+          addBubble("user", "📎 🖼 " + f.name + " (" + Math.round(f.size / 1024) + " KB) — attached");
+        }).catch(function () {
+          addBubble("ai", "⚠ Could not read image: " + f.name);
+        });
+      } else {
+        f.text().then(function (t) {
+          pendingFiles.push({ name: f.name, text: t, kind: "text" });
+          addBubble("user", "📎 📄 " + f.name + " (" + Math.round(f.size / 1024) + " KB) — attached");
+        }).catch(function () {
+          addBubble("ai", "⚠ Could not read file: " + f.name);
+        });
+      }
+    });
+  });
+  function isImage(f) { return /^image\//.test(f.type || "") || /\.(png|jpe?g|gif|webp|bmp)$/i.test(f.name); }
+  function readImage(f) {
+    return new Promise(function (res, rej) {
+      var img = new Image();
+      img.onload = function () {
+        // downscale to max 1024px — keeps the data URL small for the API
+        var scale = Math.min(1, 1024 / Math.max(img.width, img.height));
+        var c = document.createElement("canvas");
+        c.width = Math.round(img.width * scale);
+        c.height = Math.round(img.height * scale);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        try { res(c.toDataURL("image/jpeg", 0.85)); } catch (e) { rej(e); }
+      };
+      img.onerror = rej;
+      img.src = URL.createObjectURL(f);
+    });
+  }
+  // build the user message including file contents so the AI SEES the files
+  function buildUserContent(text) {
+    var parts = [];
+    var note = [];
+    pendingFiles.forEach(function (p) {
+      if (p.kind === "image") {
+        parts.push({ type: "image_url", image_url: { url: p.image } });
+        note.push("[Image attached: " + p.name + "]");
+      } else {
+        note.push("[File attached: " + p.name + "]\n--- BEGIN " + p.name + " ---\n" + p.text + "\n--- END " + p.name + " ---");
+      }
+    });
+    var head = note.length ? note.join("\n\n") + "\n\n" : "";
+    if (parts.length) {
+      return [{ type: "text", text: head + (text || "Describe what you see in these image(s). صف اللي تشوفه.") }].concat(parts);
+    }
+    return head + (text || "");
+  }
+
   // text form path
   form.addEventListener("submit", function (e) {
     e.preventDefault();
-    handleSend(input.value.trim(), false);
+    var t = input.value.trim();
+    if (!t && !pendingFiles.length) return;
+    var content = buildUserContent(t);
+    pendingFiles = []; // consumed
+    handleSend(content, false, t);
   });
 
   // voice path: voice.js submits recognized speech through the SAME handler —
