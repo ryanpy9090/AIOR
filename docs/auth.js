@@ -34,7 +34,14 @@ var redirectFailedOnce = false;  // redirect return path failed → next click u
 // publish admin flag for app.js — refreshed with the token so it never goes stale
 function publishIdentity(user) {
   if (!user) {
-    window.AIOR_IS_ADMIN = false;
+    // only clear the admin flag when there is NO valid stored token — a valid
+    // Google-signed token in storage means the session exists even when Firebase
+    // can't see it (3rd-party storage blocked); wiping the flag there would
+    // downgrade a signed-in admin silently
+    var stN = readStoredAuth();
+    if (!(stN && stN.valid)) {
+      window.AIOR_IS_ADMIN = false;
+    }
     // RACE FIX (return-path bug): onAuthStateChanged can fire null AFTER a
     // successful redirect sign-in when 3rd-party storage is blocked (Firebase
     // could not restore the session yet). Wiping the fresh token here would
@@ -169,17 +176,15 @@ authBtn.addEventListener("click", function () {
 // returning from the Google redirect: surface errors AND make sure the button
 // updates even if onAuthStateChanged fires late
 getRedirectResult(auth).then(function (result) {
-  cleanReturnUrl();
+  var wasRedirect = cameFromRedirect(); // capture BEFORE cleanReturnUrl strips markers
   if (result && result.user) {
     setBtnSignedIn(result.user);
     publishIdentity(result.user);
     redirectFailedOnce = false;
     try { sessionStorage.removeItem("aior_redirect_failed"); } catch (e) {}
-    return;
-  }
-  // NULL result: either a normal first visit OR the redirect handshake failed
-  // (3rd-party storage blocked). Distinguish via return markers in the URL.
-  if (cameFromRedirect()) {
+  } else if (wasRedirect) {
+    // NULL result on a redirect-marked URL: the return-path handshake failed
+    // (3rd-party storage blocked). Recover:
     redirectFailedOnce = true;
     try { sessionStorage.setItem("aior_redirect_failed", "1"); } catch (e) {}
     // if a mirrored token exists and is unexpired, the sign-in actually
@@ -194,6 +199,7 @@ getRedirectResult(auth).then(function (result) {
         "Google رجعك للموقع بس ما خلصت الجلسة — اضغط زر الدخول مرة ثانية وراح تفتح نافذة منبثقة تكمل الدخول فورًا.\nThe redirect dropped the session — click the sign-in button again and a popup will finish it instantly.");
     }
   }
+  cleanReturnUrl(); // AFTER processing — markers must not be stripped early
 }).catch(function (err) {
   cleanReturnUrl();
   redirectFailedOnce = true;
