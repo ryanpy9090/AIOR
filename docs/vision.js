@@ -42,8 +42,10 @@
         ]
       }];
       var text = processor.apply_chat_template(messages, { add_generation_prompt: true });
-      return processor(text, [image]).then(function (inputs) {
-        return model.generate(Object.assign({}, inputs, { max_new_tokens: 256 }));
+      var inputs = null; // kept in scope for the decode step below
+      return processor(text, [image]).then(function (inp) {
+        inputs = inp;
+        return model.generate(Object.assign({}, inp, { max_new_tokens: 256 }));
       }).then(function (ids) {
         var out = processor.batch_decode(
           ids.slice(null, [inputs.input_ids.dims.at(-1), null]),

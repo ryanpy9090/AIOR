@@ -441,8 +441,10 @@
     // auth.js sets window.AIOR_IS_ADMIN from the REAL Firebase session (verified
     // Google token) — a forged localStorage email does nothing.
     var isAdmin = window.AIOR_IS_ADMIN === true;
-    // signed-in members (non-admin): 200/day, 10s cooldown — better than anonymous Free
-    var signedIn = !!window.AIOR_UID;
+    // signed-in members (non-admin): 200/day, 10s cooldown — better than anonymous Free.
+    // AIOR_UID is set async by auth.js; also check the stored token directly so a
+    // reloaded page (or a slow auth callback) still gets Member limits instantly.
+    var signedIn = !!window.AIOR_UID || readStoredEmail() !== "";
     var COOLDOWN_MS = isAdmin ? 0 : (signedIn ? 10000 : 45000);
     var DAY_LIMIT = isAdmin ? Infinity : (signedIn ? 200 : 45);
 
@@ -649,6 +651,18 @@
   };
 
   // ---- limits panel: everyone can see their tier + usage ----
+  // read the signed-in email from the stored Google token (instant, no auth lag)
+  function readStoredEmail() {
+    try {
+      var raw = sessionStorage.getItem("aior_auth") || localStorage.getItem("aior_auth");
+      var au = raw ? JSON.parse(raw) : null;
+      if (au && au.token) {
+        var payload = JSON.parse(atob(au.token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+        if (payload.exp * 1000 > Date.now()) return payload.email || "";
+      }
+    } catch (err) {}
+    return "";
+  }
   var limitsBtn = document.getElementById("limitsBtn");
   limitsBtn.addEventListener("click", function () {
     var isAdmin = window.AIOR_IS_ADMIN === true;
