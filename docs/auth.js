@@ -127,11 +127,44 @@ function showAuthError(code, hint) {
 }
 
 // ---------- FLOW 2: popup (fallback) ----------
+var pollTimer = null;
+// poll every 1s (user-requested): the popup's postMessage handshake can be broken
+// by storage blocking even though the sign-in itself succeeded — polling catches
+// the session the moment Firebase writes it, and a final reload re-reads persistence
+function startAuthPoll() {
+  if (pollTimer) return;
+  var tries = 0;
+  pollTimer = setInterval(function () {
+    tries++;
+    if (auth.currentUser) {
+      clearInterval(pollTimer); pollTimer = null;
+      setBtnSignedIn(auth.currentUser);
+      publishIdentity(auth.currentUser);
+      return;
+    }
+    // also check the mirrored token — the popup may have refreshed it late
+    var st = readStoredAuth();
+    if (st && st.valid && st.payload.t > Date.now() - 120000) {
+      clearInterval(pollTimer); pollTimer = null;
+      setBtnSignedIn({ email: st.payload.email, displayName: st.payload.name || null });
+      window.AIOR_IS_ADMIN = st.payload.email.toLowerCase() === ADMIN_EMAIL;
+      return;
+    }
+    if (tries > 20) { // 20s without a session → one reload to re-read persistence
+      clearInterval(pollTimer); pollTimer = null;
+      var hadBtn = authBtn.classList.contains("signed-in");
+      if (!hadBtn) location.reload();
+    }
+  }, 1000);
+}
+
 function tryPopup() {
   authBtn.textContent = "Opening Google…";
+  startAuthPoll(); // watch for the session from second 1
   signInWithPopup(auth, provider).then(function (cred) {
     // popup returns the credential directly — no return path to fail
     if (cred && cred.user) {
+      if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
       setBtnSignedIn(cred.user);
       publishIdentity(cred.user);
       redirectFailedOnce = false;
