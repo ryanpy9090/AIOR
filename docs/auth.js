@@ -58,9 +58,22 @@ function setBtnSignedIn(user) {
 }
 
 function setBtnSignedOut() {
+  // don't wipe a restored signed-in state: if a stored Google token exists
+  // (3rd-party storage blocked the Firebase handshake), keep showing signed-in
+  try {
+    var raw = sessionStorage.getItem("aior_auth") || localStorage.getItem("aior_auth");
+    if (raw) {
+      var tok = JSON.parse(raw).token;
+      var p = JSON.parse(atob(tok.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+      if (p.exp * 1000 > Date.now() && p.email) {
+        setBtnSignedIn({ email: p.email, displayName: p.name || null });
+        return;
+      }
+    }
+  } catch (e) {}
   authBtn.textContent = "Sign in with Google";
   authBtn.title = "Sign in with your Google account";
-  authBtn.classList.remove("signed-in");
+  authBtn.classList.remove("signed-in", "admin");
 }
 
 authBtn.addEventListener("click", function () {
