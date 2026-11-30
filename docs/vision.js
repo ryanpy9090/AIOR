@@ -11,7 +11,8 @@
     if (loading) return loading;
     loading = import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.5.1")
       .then(function (T) {
-        return T.pipeline("image-text-to-text", "HuggingFaceTB/SmolVLM-256M-Instruct", {
+        // task name in transformers.js 3.x for VLMs is "image-to-text"
+        return T.pipeline("image-to-text", "HuggingFaceTB/SmolVLM-256M-Instruct", {
           dtype: "q4",
           device: (navigator.gpu ? "webgpu" : "wasm")
         });
