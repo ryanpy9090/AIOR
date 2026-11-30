@@ -74,15 +74,17 @@ function publishIdentity(user) {
 // keep it fresh — the ID token expires after 1h, so refresh the flag every 10 min
 setInterval(function () { publishIdentity(auth.currentUser); }, 10 * 60 * 1000);
 
-// read + validate the mirrored token (unexpired? has email?)
+// read + validate the mirrored token (unexpired? has email?) — also returns the
+// wrapper timestamp so the 1s poll can detect a JUST-written token
 function readStoredAuth() {
   try {
     var raw = sessionStorage.getItem("aior_auth") || localStorage.getItem("aior_auth");
     if (!raw) return null;
-    var tok = JSON.parse(raw).token;
+    var wrap = JSON.parse(raw);
+    var tok = wrap.token;
     var p = JSON.parse(atob(tok.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
     var valid = p.exp * 1000 > Date.now() && !!p.email;
-    return { payload: p, token: tok, valid: valid };
+    return { payload: p, token: tok, valid: valid, writtenAt: wrap.t || 0 };
   } catch (e) { return null; }
 }
 
@@ -144,7 +146,7 @@ function startAuthPoll() {
     }
     // also check the mirrored token — the popup may have refreshed it late
     var st = readStoredAuth();
-    if (st && st.valid && st.payload.t > Date.now() - 120000) {
+    if (st && st.valid && st.writtenAt > Date.now() - 120000) {
       clearInterval(pollTimer); pollTimer = null;
       setBtnSignedIn({ email: st.payload.email, displayName: st.payload.name || null });
       window.AIOR_IS_ADMIN = st.payload.email.toLowerCase() === ADMIN_EMAIL;
