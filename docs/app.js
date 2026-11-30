@@ -68,6 +68,31 @@
     saveChats(chats);
   }
 
+  // STALE-PAGE GUARD: GitHub Pages caches index.html for up to 10 min — a user
+  // on a stale index gets old scripts and sees bugs that are already fixed.
+  // Fetch index.html cache-busted; if its version differs from ours, tell the
+  // user exactly how to hard-refresh instead of letting them report "still broken".
+  (function staleGuard() {
+    var myV = "19";
+    fetch("index.html?fresh=" + Date.now(), { cache: "no-store" })
+      .then(function (r) { return r.text(); })
+      .then(function (t) {
+        var m = t.match(/name="app-version" content="(\d+)"/);
+        if (m && m[1] !== myV) {
+          var chat = document.getElementById("chat");
+          if (!chat) return;
+          var row = document.createElement("div");
+          row.className = "msg ai";
+          var b = document.createElement("div");
+          b.className = "bubble";
+          b.dir = "auto";
+          b.textContent = "🔄 تحديث جديد جاهز — اضغط Ctrl+Shift+R مرة (أو امسح الكاش) لتحصل على آخر نسخة.\nA new version is live — press Ctrl+Shift+R once to load it.";
+          row.appendChild(b); chat.appendChild(row); chat.scrollTop = chat.scrollHeight;
+        }
+      })
+      .catch(function () {});
+  })();
+
   // LAST-RESORT admin restore: if Firebase's auth state never fires (3rd-party
   // storage blocked on the authDomain helper), restore the admin flag from the
   // stored Google-signed ID token. Forging localStorage does NOT work — the
