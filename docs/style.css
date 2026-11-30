@@ -232,6 +232,32 @@ body {
   .retry-btn { font-size: 15px; padding: 8px 18px; }
 }
 
+/* ---------- phone (9:16) layout fixes — no glitches, full-screen app ---------- */
+@media (max-width: 600px), (max-height: 720px) {
+  /* lock the app to the visual viewport: no page scroll, no bounce, no
+     horizontal glitch — the chat area is the only scrollable part */
+  html, body { overscroll-behavior: none; overflow: hidden; position: fixed; inset: 0; width: 100%; }
+  .app { height: 100dvh; max-width: 100%; overflow: hidden; }
+  .chat { overflow-y: auto; -webkit-overflow-scrolling: touch; min-height: 0; }
+  /* keep the composer above the phone keyboard (dvh tracks the visual viewport) */
+  .composer { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+  /* 9:16 narrow screens: compress the topbar so the chat gets max height */
+  .topbar { padding: 8px 10px; gap: 6px; flex-wrap: wrap; }
+  .logo { width: 32px; height: 32px; border-radius: 9px; }
+  .titles h1 { font-size: 1.05rem; }
+  .subtitle { font-size: 0.7rem; }
+  .brand { gap: 8px; min-width: 0; }
+  .titles { min-width: 0; }
+  .titles h1, .subtitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* controls row: wrap instead of overflowing horizontally */
+  .controls { flex-wrap: wrap; row-gap: 6px; justify-content: flex-end; max-width: 60%; }
+  /* code blocks: scroll inside the block, never stretch the page */
+  .bubble pre { max-width: 100%; overflow-x: auto; }
+  .bubble { max-width: 92%; }
+  /* images/emoji can't overflow */
+  .bubble img { max-width: 100%; height: auto; }
+}
+
 /* ---------- model picker ---------- */
 .controls { display: flex; align-items: center; gap: 8px; }
 .model-picker {
