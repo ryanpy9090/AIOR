@@ -25,7 +25,23 @@ auth.setPersistence(browserLocalPersistence);
 var provider = new GoogleAuthProvider();
 
 var authBtn = document.getElementById("authBtn");
-var ADMIN_EMAIL = "ryan.anabtawi.pc@gmail.com";
+// admins: full list — unlimited messages, no cooldown
+var ADMIN_EMAILS = [
+  "ryan.anabtawi.pc@gmail.com",
+  "hendanwar85@gmail.com",
+  "alshehabiamal@gmail.com",
+  "anwar.anabtawi@gmail.com"
+];
+function isAdminEmail(email) {
+  if (!email) return false;
+  var e = email.toLowerCase();
+  return ADMIN_EMAILS.indexOf(e) !== -1;
+}
+// publish the signed-in user's UID for cloud chat sync (app.js reads it)
+function publishUid(user) {
+  window.AIOR_UID = user && user.uid ? user.uid : null;
+  window.AIOR_EMAIL = user && user.email ? user.email : null;
+}
 
 // ---------- state flags ----------
 var signOutRequested = false;    // true ONLY after the user clicks sign-out
@@ -34,6 +50,7 @@ var redirectFailedOnce = false;  // redirect return path failed → next click u
 // publish admin flag for app.js — refreshed with the token so it never goes stale
 function publishIdentity(user) {
   if (!user) {
+    publishUid(null);
     // only clear the admin flag when there is NO valid stored token — a valid
     // Google-signed token in storage means the session exists even when Firebase
     // can't see it (3rd-party storage blocked); wiping the flag there would
@@ -60,8 +77,9 @@ function publishIdentity(user) {
     }
     return;
   }
-  var isAdmin = !!(user.email && user.email.toLowerCase() === ADMIN_EMAIL);
+  var isAdmin = isAdminEmail(user.email);
   window.AIOR_IS_ADMIN = isAdmin;
+  publishUid(user);
   user.getIdToken().then(function (tok) {
     window.AIOR_IS_ADMIN = isAdmin; // re-confirm after refresh
     // store in BOTH stores: sessionStorage for the instant restore, localStorage
@@ -89,7 +107,7 @@ function readStoredAuth() {
 }
 
 function setBtnSignedIn(user) {
-  var isAdmin = user.email && user.email.toLowerCase() === ADMIN_EMAIL;
+  var isAdmin = isAdminEmail(user.email);
   var tier = isAdmin ? "👑 Admin" : "Signed in";
   // displayName can be null on some Google accounts — never crash here or the
   // button stays stuck on "Sign in with Google" after a successful sign-in
@@ -149,7 +167,7 @@ function startAuthPoll() {
     if (st && st.valid && st.writtenAt > Date.now() - 120000) {
       clearInterval(pollTimer); pollTimer = null;
       setBtnSignedIn({ email: st.payload.email, displayName: st.payload.name || null });
-      window.AIOR_IS_ADMIN = st.payload.email.toLowerCase() === ADMIN_EMAIL;
+      window.AIOR_IS_ADMIN = isAdminEmail(st.payload.email);
       return;
     }
     if (tries > 20) { // 20s without a session → one reload to re-read persistence
@@ -239,7 +257,7 @@ getRedirectResult(auth).then(function (result) {
     var st = readStoredAuth();
     if (st && st.valid) {
       setBtnSignedIn({ email: st.payload.email, displayName: st.payload.name || null });
-      window.AIOR_IS_ADMIN = st.payload.email.toLowerCase() === ADMIN_EMAIL;
+      window.AIOR_IS_ADMIN = isAdminEmail(st.payload.email);
     } else {
       // no token → the handshake truly failed → tell the user popup finishes it
       showAuthError("auth/redirect-return-null",
@@ -278,7 +296,7 @@ function cleanReturnUrl() {
   var st = readStoredAuth();
   if (st && st.valid) {
     setBtnSignedIn({ email: st.payload.email, displayName: st.payload.name || null });
-    window.AIOR_IS_ADMIN = st.payload.email.toLowerCase() === ADMIN_EMAIL;
+    window.AIOR_IS_ADMIN = isAdminEmail(st.payload.email);
   }
   // remember across the reload that follows a failed redirect return
   try { if (sessionStorage.getItem("aior_redirect_failed") === "1") redirectFailedOnce = true; } catch (e) {}
@@ -296,6 +314,8 @@ onAuthStateChanged(auth, function (user) {
 });
 
 // expose for headless tests
+// expose the config for app.js cloud sync (public-by-design web config)
+try { window.AIOR_FB_CONFIG = firebaseConfig; } catch (e) {}
 window.AIOR_AUTH_DEBUG = {
   flag: function () { return { signOutRequested: signOutRequested, redirectFailedOnce: redirectFailedOnce }; },
   cameFromRedirect: cameFromRedirect,

@@ -68,35 +68,47 @@
     saveChats(chats);
   }
 
-  // STALE-PAGE GUARD: GitHub Pages caches index.html for up to 10 min — a user
-  // on a stale index gets old scripts and sees bugs that are already fixed.
-  // Fetch index.html cache-busted; if its version differs from ours, tell the
-  // user exactly how to hard-refresh instead of letting them report "still broken".
-  (function staleGuard() {
-    var myV = "19";
+  // AUTO-UPDATE: GitHub Pages caches index.html for up to 10 min. If a newer
+  // version is live, reload automatically (with a cache-busting query so the
+  // fresh index + scripts are served) — the user never has to do anything.
+  // The URL flag prevents an update loop (only one forced reload per visit).
+  (function autoUpdate() {
+    var myV = (document.querySelector('meta[name="app-version"]') || {}).content || "?";
+    if (new URLSearchParams(location.search).get("u")) return; // already force-reloaded once
     fetch("index.html?fresh=" + Date.now(), { cache: "no-store" })
       .then(function (r) { return r.text(); })
       .then(function (t) {
         var m = t.match(/name="app-version" content="(\d+)"/);
         if (m && m[1] !== myV) {
-          var chat = document.getElementById("chat");
-          if (!chat) return;
-          var row = document.createElement("div");
-          row.className = "msg ai";
-          var b = document.createElement("div");
-          b.className = "bubble";
-          b.dir = "auto";
-          b.textContent = "🔄 تحديث جديد جاهز — اضغط Ctrl+Shift+R مرة (أو امسح الكاش) لتحصل على آخر نسخة.\nA new version is live — press Ctrl+Shift+R once to load it.";
-          row.appendChild(b); chat.appendChild(row); chat.scrollTop = chat.scrollHeight;
+          try { sessionStorage.setItem("aior_updated", "1"); } catch (e) {}
+          location.replace(location.pathname + "?u=" + Date.now());
         }
       })
       .catch(function () {});
   })();
+  // after an auto-update reload, show a one-time quiet note
+  try {
+    if (sessionStorage.getItem("aior_updated") === "1") {
+      sessionStorage.removeItem("aior_updated");
+      setTimeout(function () {
+        var chat = document.getElementById("chat");
+        if (!chat) return;
+        var row = document.createElement("div");
+        row.className = "msg ai";
+        var b = document.createElement("div");
+        b.className = "bubble";
+        b.dir = "auto";
+        b.textContent = "🔄 تم تحديث الموقع لآخر نسخة تلقائيًا";
+        row.appendChild(b); chat.appendChild(row); chat.scrollTop = chat.scrollHeight;
+      }, 800);
+    }
+  } catch (e) {}
 
   // LAST-RESORT admin restore: if Firebase's auth state never fires (3rd-party
   // storage blocked on the authDomain helper), restore the admin flag from the
   // stored Google-signed ID token. Forging localStorage does NOT work — the
   // token must be a real Google-signed JWT with matching email + expiry + audience.
+  var ADMIN_EMAILS = ["ryan.anabtawi.pc@gmail.com", "hendanwar85@gmail.com", "alshehabiamal@gmail.com", "anwar.anabtawi@gmail.com"];
   (function restoreAdminFromToken() {
     try {
       var raw = sessionStorage.getItem("aior_auth") || localStorage.getItem("aior_auth");
@@ -104,7 +116,7 @@
       var tok = JSON.parse(raw).token;
       var p = JSON.parse(atob(tok.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
       if (p.exp * 1000 > Date.now()
-          && p.email && p.email.toLowerCase() === "ryan.anabtawi.pc@gmail.com"
+          && p.email && ADMIN_EMAILS.indexOf(p.email.toLowerCase()) !== -1
           && p.aud === "1:672144512764:web:c99940dc9ebea94fafe979"
           && (p.iss === "https://securetoken.google.com/ciscord-4ac24" || p.iss === "https://accounts.google.com")) {
         window.AIOR_IS_ADMIN = true;
@@ -114,6 +126,77 @@
 
   var chatsBtn = document.getElementById("chatsBtn");
   var newChatBtn = document.getElementById("newChatBtn");
+
+  // ---- CLOUD CHAT SYNC (free Firestore): signed-in users get their chats on
+  // every device with the same account. Falls back to local-only if cloud is
+  // unavailable (never blocks the app).
+  var cloud = { ready: false, failed: false, db: null, uid: null, pending: false, noticeShown: false };
+
+  function initCloudSync() {
+    if (cloud.ready || cloud.failed) return;
+    var uid = window.AIOR_UID;
+    if (!uid) return; // not signed in — local-only mode
+    cloud.uid = uid;
+    Promise.all([
+      import("https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js"),
+      import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js")
+    ]).then(function (mods) {
+      var fa = mods[0], fs = mods[1];
+      var apps = fa.getApps();
+      var app = apps.length ? apps[0] : fa.initializeApp({
+        apiKey: (window.AIOR_FB_CONFIG && window.AIOR_FB_CONFIG.apiKey) || "",
+        authDomain: (window.AIOR_FB_CONFIG && window.AIOR_FB_CONFIG.authDomain) || "ciscord-4ac24.firebaseapp.com",
+        projectId: "ciscord-4ac24"
+      });
+      cloud.db = fs.getFirestore(app);
+      cloud.fs = fs;
+      cloud.ready = true;
+      // pull cloud chats and merge into the local list
+      return fs.getDocs(fs.collection(cloud.db, "users", uid, "chats"));
+    })
+      .then(function (snap) {
+        if (!snap) return;
+        var cloudChats = [];
+        snap.forEach(function (d) { cloudChats.push(d.data()); });
+        if (!cloudChats.length) return;
+        cloudChats.sort(function (a, b) { return (b.when || 0) - (a.when || 0); });
+        var local = loadChats();
+        var byId = {};
+        local.forEach(function (c) { byId[c.id] = c; });
+        cloudChats.forEach(function (c) {
+          var l = byId[c.id];
+          if (!l || (c.when || 0) > (l.when || 0)) byId[c.id] = c;
+        });
+        var merged = Object.keys(byId).map(function (k) { return byId[k]; });
+        merged.sort(function (a, b) { return (b.when || 0) - (a.when || 0); });
+        saveChats(merged);
+      })
+      .catch(function (err) {
+        cloud.failed = true;
+        var code = String(err && (err.code || err.message || ""));
+        if (code.indexOf("permission-denied") > -1 && !cloud.noticeShown) {
+          cloud.noticeShown = true;
+          if (isAdmin()) {
+            say("⚠ مزامنة المحادثات السحابية تحتاج تفعيل قواعد Firestore — قل لمساعدك يظبطها.\nCloud chat sync needs Firestore rules enabled — ask your assistant to set them up.");
+          }
+        }
+        // anything else (offline, disabled): silent — local chats still work
+      });
+  }
+  function isAdmin() { return window.AIOR_IS_ADMIN === true; }
+
+  function cloudSave(chatObj) {
+    if (!cloud.ready || !cloud.fs || !cloud.uid || !chatObj) return;
+    try {
+      var ref = cloud.fs.doc(cloud.db, "users", cloud.uid, "chats", chatObj.id);
+      cloud.fs.setDoc(ref, chatObj).catch(function () {}); // never block on cloud
+    } catch (e) {}
+  }
+  // watch for sign-in (AIOR_UID is set by auth.js at any moment)
+  var cloudWatch = setInterval(function () {
+    if (window.AIOR_UID && !cloud.ready && !cloud.failed) initCloudSync();
+    if (cloud.ready || cloud.failed) clearInterval(cloudWatch);
+  }, 1500);
 
   function startNewChat() {
     persistCurrentChat();
@@ -415,6 +498,13 @@
       history.push({ role: "assistant", content: reply });
       history = history.slice(-MEMORY_LIMIT);
       persistCurrentChat(); // auto-save the conversation after every reply
+      // cloud sync: push the just-saved chat to the signed-in user's account
+      try {
+        var chatsNow = loadChats();
+        for (var ci = 0; ci < chatsNow.length; ci++) {
+          if (chatsNow[ci].id === currentChatId) { cloudSave(chatsNow[ci]); break; }
+        }
+      } catch (err) {}
       // voice hook: voice.js speaks the reply if voice mode is active
       if (typeof window.AIOR_ON_REPLY === "function") {
         try { window.AIOR_ON_REPLY(reply, viaVoice === true); } catch (err) {}
