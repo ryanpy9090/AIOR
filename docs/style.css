@@ -276,3 +276,23 @@ body {
 }
 .limits-btn:hover { border-color: var(--accent); }
 .voice-btn.mic-error { border-color: #e05252; color: #e05252; animation: none; }
+
+/* new chat + chats list buttons */
+.newchat-btn, .chats-btn {
+  background: var(--bg); color: var(--text);
+  border: 1px solid var(--border); border-radius: 10px;
+  padding: 7px 12px; font-size: 13px; cursor: pointer; white-space: nowrap;
+}
+.newchat-btn:hover, .chats-btn:hover { border-color: var(--accent); }
+.chats-list .chat-item { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.chat-link {
+  flex: 1; text-align: left; background: none; color: var(--accent);
+  border: none; padding: 6px 8px; cursor: pointer; font-size: 13px;
+  border-radius: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.chat-link:hover { background: var(--card); }
+.chat-del {
+  background: none; border: none; color: var(--muted-foreground);
+  cursor: pointer; font-size: 13px; padding: 4px 8px; border-radius: 8px;
+}
+.chat-del:hover { color: #e05252; }

@@ -142,8 +142,12 @@
     text = String(text || "").trim();
     if (!text) return false;
     // Whisper/GSR artifacts: "[INAUDIBLE]", "[BLANK_AUDIO]", "[MUSIC]", brackets-only,
-    // punctuation-only — never submit these as messages (wastes the daily limit)
-    if (/^\[.*\]$/.test(text) || !/[\p{L}\p{N}\u0600-\u06FF]/u.test(text)) {
+    // punctuation-only, filler-mumbles ("uhh ahh ehh") — never submit these as
+    // messages (wastes the daily limit)
+    var FILLER = /^(?:uh+|um+|ah+|eh+|oh+|hmm+|emm+|err+|اا+|ههه+|آآ+|امم+)\s*$/i;
+    var words = text.split(/\s+/);
+    var allFiller = words.length > 0 && words.every(function (w) { return FILLER.test(w); });
+    if (/^\[.*\]$/.test(text) || /^\binaudible\b$/i.test(text) || allFiller || !/[\p{L}\p{N}\u0600-\u06FF]/u.test(text)) {
       // junk transcript: silently re-arm the mic if still active
       if (wantListening && !speaking && voiceActive) {
         setTimeout(function () { if (wantListening && !speaking) (engine === "sr" ? startListening(true) : startWhisperTurn()); }, 400);
@@ -155,10 +159,32 @@
     return false;
   }
 
+  // BUG-1 helper: Arabic speech decoded with an English-only pass comes back as
+  // Latin-letter gibberish. If a transcript has NO Arabic characters AND no
+  // recognizable English words pattern, treat it as a wrong-language decode.
+  function looksLikeWrongLanguage(text) {
+    var t = String(text || "").trim();
+    if (!t) return false;
+    var hasArabic = /[\u0600-\u06FF]/.test(t);
+    if (hasArabic) return false;
+    // long lowercase gibberish with no vowels-pattern is typical of forced-EN decode
+    var words = t.split(/\s+/).filter(function (w) { return w.length > 2; });
+    return words.length >= 3 && !/[A-Z]/.test(t); // all-lowercase multi-word guess = suspicious
+  }
+
   // ============ ENGINE 1: Google Web Speech (fast path) ============
-  function buildRecognizer() {
+  // BUG-1b: pick SR language from navigator.language (NOT the text field).
+  // If the first attempt returns junk/garbage, retry ONCE with lang=ar-SA.
+  var srArabicTried = false; // reset each time the mic is toggled on
+
+  function buildRecognizer(forceLang) {
     var r = new SR();
-    r.lang = /[؟\u0600-\u06FF]/.test(document.getElementById("input").value) ? "ar-SA" : (navigator.language || "en-US");
+    if (forceLang) {
+      r.lang = forceLang;
+    } else {
+      var nav = navigator.language || "en-US";
+      r.lang = /^ar/i.test(nav) ? "ar-SA" : nav;
+    }
     r.interimResults = false;
     r.maxAlternatives = 1;
     r.continuous = false;
@@ -166,6 +192,17 @@
       var text = "";
       for (var i = 0; i < ev.results.length; i++) {
         if (ev.results[i].isFinal) text += ev.results[i][0].transcript;
+      }
+      text = String(text || "").trim();
+      // BUG-1b: retry ONCE with ar-SA only when the first attempt is EMPTY/GARBAGE
+      // (per spec). Real transcripts (any language) are always submitted — never dropped.
+      var junk = !text || /^\[.*\]$/.test(text) || !/[\p{L}\p{N}\u0600-\u06FF]/u.test(text);
+      if (junk && !forceLang && !/^ar/i.test(r.lang) && !srArabicTried) {
+        srArabicTried = true;
+        say("🎤 Trying Arabic recognition…\nأجرب التعرف بالعربي…");
+        recog = buildRecognizer("ar-SA");
+        try { recog.start(); setMicState("listening"); } catch (e) {}
+        return;
       }
       submitTranscript(text);
     };
@@ -284,6 +321,22 @@
     }
     whisper.pipe(audio, { chunk_length_s: 30, stride_length_s: 5, language: null, task: "transcribe" }).then(function (out) {
       var text = (out && out.text ? out.text : String(out || "")).trim();
+      // BUG-1a: auto-detect may decode Arabic speech as English gibberish.
+      // If the first pass is junk or looks like a wrong-language decode, run
+      // ONE explicit Arabic pass. The Arabic result is used ONLY when it really
+      // contains Arabic text; otherwise the original first-pass transcript is
+      // kept — user speech is never dropped.
+      var junk = !text || /^\[.*\]$/.test(text) || /^\binaudible\b$/i.test(text) || !/[\p{L}\p{N}\u0600-\u06FF]/u.test(text);
+      if (junk || looksLikeWrongLanguage(text)) {
+        return whisper.pipe(audio, { chunk_length_s: 30, stride_length_s: 5, language: "arabic", task: "transcribe" })
+          .then(function (out2) {
+            var text2 = (out2 && out2.text ? out2.text : String(out2 || "")).trim();
+            var arabicReal = text2 && /[\u0600-\u06FF]/.test(text2) && !/^\[.*\]$/.test(text2);
+            if (arabicReal) return submitTranscript(text2);
+            if (text && !junk) return submitTranscript(text); // keep first-pass speech
+            if (wantListening && !speaking) setTimeout(startWhisperTurn, 400);
+          });
+      }
       if (text) submitTranscript(text);
       else if (wantListening && !speaking) setTimeout(startWhisperTurn, 400);
     }).catch(function () {
@@ -313,7 +366,7 @@
 
   micBtn.addEventListener("click", function () {
     voiceActive = !voiceActive;
-    if (voiceActive) startListening(false);
+    if (voiceActive) { srArabicTried = false; startListening(false); }
     else { stopListening(); try { window.speechSynthesis.cancel(); } catch (e) {} }
   });
 
@@ -330,6 +383,11 @@
     engine: function () { return engine; },
     isSpeaking: function () { return speaking; },
     voicesLoaded: function () { return listVoices().length; },
-    isActive: function () { return voiceActive; }
+    isActive: function () { return voiceActive; },
+    // test hooks (BUG 1/2 verification)
+    _isJunk: function (t) { return !String(t || "").trim() || (/^\[.*\]$/.test(String(t).trim()) || /^\binaudible\b$/i.test(String(t).trim()) || !/[\p{L}\p{N}\u0600-\u06FF]/u.test(String(t).trim())); },
+    _wrongLang: looksLikeWrongLanguage,
+    _submitTranscript: submitTranscript,
+    _loadWhisper: loadWhisper
   };
 })();

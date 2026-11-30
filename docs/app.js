@@ -37,6 +37,108 @@
   // conversation history: [{role, content}] — user + assistant turns only
   var history = [];
 
+  // ---- saved chats: every conversation auto-saved, list + reload + new chat ----
+  var CHATS_KEY = "aior_chats_v1";
+  var currentChatId = null;
+
+  function loadChats() {
+    try { return JSON.parse(localStorage.getItem(CHATS_KEY) || "[]"); } catch (e) { return []; }
+  }
+  function saveChats(list) {
+    try { localStorage.setItem(CHATS_KEY, JSON.stringify(list.slice(0, 50))); } catch (e) {}
+  }
+  function chatTitle() {
+    var firstUser = "";
+    for (var i = 0; i < history.length; i++) {
+      if (history[i].role === "user") { firstUser = history[i].content; break; }
+    }
+    return (firstUser || "New chat").substring(0, 40);
+  }
+  function persistCurrentChat() {
+    if (!history.length) return;
+    var chats = loadChats();
+    if (!currentChatId) {
+      currentChatId = "c" + Date.now();
+      chats.unshift({ id: currentChatId, title: chatTitle(), when: Date.now(), history: history.slice() });
+    } else {
+      for (var i = 0; i < chats.length; i++) {
+        if (chats[i].id === currentChatId) { chats[i].history = history.slice(); chats[i].when = Date.now(); chats[i].title = chatTitle(); break; }
+      }
+    }
+    saveChats(chats);
+  }
+
+  var chatsBtn = document.getElementById("chatsBtn");
+  var newChatBtn = document.getElementById("newChatBtn");
+
+  function startNewChat() {
+    persistCurrentChat();
+    history = [];
+    currentChatId = null;
+    chatEl.innerHTML = "";
+    var welcome = document.createElement("div");
+    welcome.className = "welcome";
+    var t = document.createElement("p");
+    t.className = "welcome-title"; t.textContent = "AIOR";
+    var en = document.createElement("p");
+    en.className = "welcome-en"; en.textContent = "Ask me anything — I reply in English or Gulf Arabic.";
+    var ar = document.createElement("p");
+    ar.className = "welcome-ar"; ar.textContent = "اسألني أي شي — أرد بالإنجليزي أو الغلفي.";
+    welcome.appendChild(t); welcome.appendChild(en); welcome.appendChild(ar);
+    chatEl.appendChild(welcome);
+    input.focus();
+  }
+
+  function showChatsList() {
+    persistCurrentChat();
+    var chats = loadChats();
+    var row = document.createElement("div");
+    row.className = "msg ai";
+    var b = document.createElement("div");
+    b.className = "bubble chats-list";
+    b.dir = "auto";
+    var head = document.createElement("div");
+    head.style.fontWeight = "600";
+    head.textContent = chats.length ? "💬 Previous chats — المحادثات السابقة:" : "💬 No saved chats yet — start talking and they save automatically.\nما فيه محادثات محفوظة — ابدأ الكلام وبتنحفظ تلقائيًا.";
+    b.appendChild(head);
+    chats.forEach(function (c, idx) {
+      var item = document.createElement("div");
+      item.className = "chat-item";
+      var link = document.createElement("button");
+      link.type = "button";
+      link.className = "chat-link";
+      var d = new Date(c.when);
+      link.textContent = (idx + 1) + ". " + c.title + "  ·  " + d.toLocaleDateString() + " " + d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      link.addEventListener("click", function () {
+        history = c.history.slice();
+        currentChatId = c.id;
+        chatEl.innerHTML = "";
+        history.forEach(function (m) { addBubble(m.role === "user" ? "user" : "ai", m.content); });
+        chatEl.scrollTop = chatEl.scrollHeight;
+      });
+      var del = document.createElement("button");
+      del.type = "button";
+      del.className = "chat-del";
+      del.title = "Delete — حذف";
+      del.textContent = "✕";
+      del.addEventListener("click", function () {
+        var rest = loadChats().filter(function (x) { return x.id !== c.id; });
+        saveChats(rest);
+        if (currentChatId === c.id) currentChatId = null;
+        b.removeChild(item);
+        if (!rest.length) head.textContent = "💬 No saved chats yet — start talking and they save automatically.\nما فيه محادثات محفوظة — ابدأ الكلام وبتنحفظ تلقائيًا.";
+      });
+      item.appendChild(link); item.appendChild(del);
+      b.appendChild(item);
+    });
+    row.appendChild(b);
+    chatEl.appendChild(row);
+    chatEl.scrollTop = chatEl.scrollHeight;
+  }
+
+  chatsBtn.addEventListener("click", showChatsList);
+  newChatBtn.addEventListener("click", startNewChat);
+
   function addBubble(role, text, isError) {
     var welcome = chatEl.querySelector(".welcome");
     if (welcome) welcome.remove();
@@ -175,11 +277,20 @@
   }
 
   // accurate error message: the free AI API rate-limits per IP (~45s between
-  // requests) — telling the user to "check your internet" is wrong and confusing
+  // requests) — telling the user to "check your internet" is wrong and confusing.
+  // BUG-3b: distinguish rate-limit (429) / bad request (4xx) / busy server (5xx)
+  // / real network failure, and only blame the internet for the last one.
   function friendlyError(err) {
     var msg = String(err && (err.message || err) || "");
-    if (msg.indexOf("429") > -1 || msg.indexOf("HTTP 4") > -1) {
-      return "🚦 The free AI service is busy — wait ~1 minute and send again.\nالخدمة المجانية مشغولة — انتظر دقيقة تقريبًا وأعد الإرسال.";
+    if (msg.indexOf("429") > -1) {
+      return "🚦 Too many requests — the free AI service needs a short break. Wait ~1 minute and send again.\nطلبات كثيرة — الخدمة المجانية تحتاج استراحة قصيرة. انتظر دقيقة تقريبًا وأعد الإرسال.";
+    }
+    if (msg.indexOf("HTTP 5") > -1) {
+      return "🛠 The free AI service is having a hiccup — try again in a moment.\nالخدمة المجانية فيها خلل مؤقت — حاول مرة ثانية بعد شوي.";
+    }
+    if (msg.indexOf("HTTP 4") > -1) {
+      // 4xx (not 429): often an empty/garbled request — usually fixed by re-sending
+      return "🚦 The AI could not process that message — try sending it again (maybe shorter).\nالذكاء الاصطناعي ما قدر يعالج الرسالة — جرّب ترسلها مرة ثانية (أو أقصر).";
     }
     if (msg.indexOf("TimeoutError") > -1 || msg.indexOf("timeout") > -1 || msg.indexOf("abort") > -1) {
       return "⏱ The AI took too long to answer — try again in a moment.\nالذكاء الاصطناعي تأخر بالرد — حاول مرة ثانية بعد شوي.";
@@ -259,6 +370,7 @@
       history.push({ role: "user", content: userText });
       history.push({ role: "assistant", content: reply });
       history = history.slice(-MEMORY_LIMIT);
+      persistCurrentChat(); // auto-save the conversation after every reply
       // voice hook: voice.js speaks the reply if voice mode is active
       if (typeof window.AIOR_ON_REPLY === "function") {
         try { window.AIOR_ON_REPLY(reply, viaVoice === true); } catch (err) {}

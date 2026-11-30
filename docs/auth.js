@@ -9,15 +9,15 @@ import {
   getRedirectResult,
   onAuthStateChanged,
   signOut,
-  browserSessionPersistence
+  browserLocalPersistence
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { firebaseConfig } from "./firebase-config.js";
 
 var app = initializeApp(firebaseConfig);
 var auth = getAuth(app);
-// session-only persistence: closing the tab/browser signs out — the account
-// never stays signed in across devices, other tabs, or after a restart
-auth.setPersistence(browserSessionPersistence);
+// persistent sign-in: the account STAYS signed in on this device across tabs,
+// restarts and revisits (per-device; sign out on one device doesn't sign out others)
+auth.setPersistence(browserLocalPersistence);
 var provider = new GoogleAuthProvider();
 
 var authBtn = document.getElementById("authBtn");
@@ -35,7 +35,10 @@ function publishIdentity(user) {
   window.AIOR_IS_ADMIN = isAdmin;
   user.getIdToken().then(function (tok) {
     window.AIOR_IS_ADMIN = isAdmin; // re-confirm after refresh
+    // store in BOTH stores: sessionStorage for the instant restore, localStorage
+    // so the button + admin tier survive browser restarts (local persistence)
     try { sessionStorage.setItem("aior_auth", JSON.stringify({ token: tok })); } catch (e) {}
+    try { localStorage.setItem("aior_auth", JSON.stringify({ token: tok })); } catch (e) {}
   }).catch(function () {});
 }
 // keep it fresh — the ID token expires after 1h, so refresh the flag every 10 min
@@ -73,10 +76,27 @@ authBtn.addEventListener("click", function () {
   });
 });
 
-// returning from the Google redirect: surface errors on the button
-getRedirectResult(auth).catch(function (err) {
+// returning from the Google redirect: surface errors AND make sure the button
+// updates even if onAuthStateChanged fires late
+getRedirectResult(auth).then(function (result) {
+  if (result && result.user) {
+    setBtnSignedIn(result.user);
+    publishIdentity(result.user);
+  }
+}).catch(function (err) {
   setBtnSignedOut();
-  authBtn.title = "Sign-in failed: " + (err && err.code ? err.code : "unknown");
+  authBtn.title = "Sign-in failed: " + (err && err.code ? err.code : "unknown") + " — try again or use another browser";
+  // surface the error visibly so failures are never silent
+  var chat = document.getElementById("chat");
+  if (chat) {
+    var row = document.createElement("div");
+    row.className = "msg ai";
+    var b = document.createElement("div");
+    b.className = "bubble";
+    b.dir = "auto";
+    b.textContent = "⚠ Google sign-in failed: " + (err && err.code ? err.code : "unknown") + "\nفشل تسجيل الدخول — حاول مرة ثانية أو استخدم متصفح ثاني.";
+    row.appendChild(b); chat.appendChild(row); chat.scrollTop = chat.scrollHeight;
+  }
 });
 
 // instant button restore: while Firebase spins up after the redirect, show the

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>AIOR</title>
 <meta name="description" content="AIOR — cloud AI chat. Free, no key.">
-<link rel="stylesheet" href="style.css?v=14">
+<link rel="stylesheet" href="style.css?v=15">
 </head>
 <body>
 <main class="app">
@@ -18,6 +18,8 @@
       </div>
     </div>
     <div class="controls">
+      <button id="newChatBtn" class="newchat-btn" title="New chat — محادثة جديدة" aria-label="New chat">＋ New chat</button>
+      <button id="chatsBtn" class="chats-btn" title="Previous chats — المحادثات السابقة" aria-label="Previous chats">💬 Chats</button>
       <button id="authBtn" class="auth-btn" title="Sign in with your Google account">Sign in with Google</button>
       <select id="modelSel" class="model-picker" title="AI model — اختر الموديل">
         <option value="openai-fast">⚡ Default · fast</option>
@@ -68,8 +70,8 @@
     </select>
   </div>
 </main>
-<script src="app.js?v=14"></script>
-<script src="voice.js?v=14"></script>
+<script src="app.js?v=15"></script>
+<script src="voice.js?v=15"></script>
 <script type="module" src="auth.js"></script>
 </body>
 </html>
