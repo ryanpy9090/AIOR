@@ -522,6 +522,19 @@
       bubble.classList.remove("loading");
       bubble.classList.add("error");
       bubble.textContent = friendlyError(err);
+      // clickable RETRY button: re-sends the exact same message (same content,
+      // same limits) without retyping
+      var retry = document.createElement("button");
+      retry.type = "button";
+      retry.className = "retry-btn";
+      retry.textContent = "🔄 Retry — إعادة المحاولة";
+      retry.addEventListener("click", function () {
+        retry.disabled = true;
+        retry.textContent = "…";
+        handleSend(content, viaVoice, shown);
+      });
+      bubble.appendChild(document.createElement("br"));
+      bubble.appendChild(retry);
     }).finally(function () {
       setLoading(false);
       input.focus();
